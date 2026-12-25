@@ -327,7 +327,7 @@ function speechTail(rect,x,y,selected){
  const k=Math.min(1,21/len)
  const tx=ax+(x-ax)*k,ty=ay+(y-ay)*k
  const u=horizontal?0:7,v=horizontal?7:0
- const ink='#355529',paper=selected?'#4a713a':'#fff'
+ const ink='#355529',paper=selected?'#4d3324':'#fff'
  const line=k<1?'<path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="white" stroke-width="4"/><path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="'+ink+'" stroke-width="2"/>':''
  const path='M'+(ax-u)+' '+(ay-v)+' L'+tx+' '+ty+' Q'+(ax+u*.2)+' '+(ay+v*.2)+' '+(ax+u)+' '+(ay+v)
  return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>'

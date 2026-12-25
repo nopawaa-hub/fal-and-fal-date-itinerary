@@ -81,7 +81,7 @@ return {...s,j,beforePickup,kms:beforePickup?0:k,google:!!road,driveSeconds:befo
 })}
 function calc(){km=[0,0,0];plans=state.days.map(plan);plans.flat().forEach(s=>km[s.win]+=Math.round(s.kms*1000));tot=km.reduce((a,b)=>a+b,0)/1000;km=km.map(m=>m/1000)}
 function save(){try{localStorage.setItem('kl27v1',JSON.stringify(state))}catch{$('save').textContent='Storage unavailable · edits last until reload'}render()}
-function bar(name,k,cap){return `<div class="row between stat"><span>${name}</span><span><b>${k}</b> / ${cap} km</span></div><div class=bar><div style="width:${Math.min(100,k/cap*100)}%;background:${k>cap?'#9e4356':k>=cap*.9?'#d29324':''}"></div></div><small class="${k>cap?'danger':''}">${fmtKm(Math.abs(cap-k))} km ${k>cap?'over limit':'remaining'}</small>`}
+function bar(name,k,cap){return `<div class="row between stat"><span>${name}</span><span><b>${k}</b> / ${cap} km</span></div><div class=bar><div style="width:${Math.min(100,k/cap*100)}%;background:${k>cap?'#9e4356':k>=cap*.9?'#d29324':''}"></div></div>`}
 const destination=p=>p>=15?places[p].slice(2,4).join(','):places[p][0]+', Malaysia'
 const maps=s=>`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(namedPoint(s.from))}&destination=${encodeURIComponent(namedPoint(s.p))}&travelmode=${s.foot?'walking':'driving'}`
 const title=(t,b='')=>`<div class="row between line"><h2>${t}</h2>${b}</div>`
@@ -92,6 +92,11 @@ return field('Activity',`<strong>${esc(s.n)}</strong>`)+field('Location',esc(pla
 }
 const dailyCap=200
 function dayName(i){return 'Day '+(i+1)+' · '+(5+i)+'–'+(6+i)+' Jan'}
+function mileageFold(content,scope,values){
+ const remaining=values.map((k,i)=>`<div class="row between"><span>Day ${i+1}</span><b class="${k>dailyCap?'red':''}">${fmtKm(Math.abs(dailyCap-k))} km ${k>dailyCap?'over limit':'remaining'}</b></div>`).join('')
+ const expanded=document.getElementById(scope)?.open
+ return `<details class="mileageFold" id="${scope}" ${expanded?'open':''}><summary>Details ${chevron}</summary><div class="mileageBody"><div class="remainingRows">${remaining}</div>${content}</div></details>`
+}
 function dailySummary(values){
 return values.map((value,i)=>bar(dayName(i),value,dailyCap)).join('')
 }
@@ -110,15 +115,15 @@ $('nav').innerHTML=['Itinerary','Map','Mileage'].map((n,i)=>`<button class="${pa
 $('tabs').innerHTML=days.map((n,i)=>`<button class="${day===i?'on':''}" onclick="day=${i};render()"><span>Day ${i+1}</span><b>${n.slice(0,3)}, ${5+i} Jan</b></button>`).join('')
 let a=plans[day],r=Math.min(day,2),dist=fmtKm(a.reduce((v,s)=>v+s.kms,0)),drive=driveMinutes(a),actual=km.map((k,i)=>state.actual[i]===''?k:+state.actual[i]),forecast=fmtKm(actual.reduce((a,b)=>a+b,0)),bad=actual.some(v=>v>dailyCap)
 let warning=(plans[0].some(s=>isPickup(s)&&s.arrival>720)?'<p class=danger>Pickup would be after noon. Move pickup earlier or shorten the preceding stop.</p>':'')+dailyWarnings(actual)+(plans[3].at(-1)?.arrival>720?'<p class=danger>Late return predicted. Shorten the final morning.</p>':'')
-let add='<button class="solid full addLast" onclick="edit(-1)">'+I('plus')+' Add stop</button>'
-let side=`<section class=panel><div class="row between"><h3 class=row>${I('meter')} Mileage</h3><span class="${bad?'danger':'tag'}">${bad?'Over limit':I('check')+' Within limit'}</span></div>${dailySummary(actual)}<p class=note>Noon to noon · No carryover</p><b>Trip total · ${forecast} / 600 km</b>${mileageSource(plans)}<div class=pair><div><small class=row>${I('clock')} Drive time</small><b>${dur(drive)||'0m'}</b></div><div><small class=row>${I('fuel')} Est. fuel</small><b>${lit(dist)} L</b></div></div><p class=note>${5+day} Jan itinerary · ${dist} km. Each drive counts on the rental day it starts.</p><button class="outline full" onclick="page=2;render();window.scrollTo(0,0)">Track mileage</button></section>`
+let add='<button class="full addLast" onclick="edit(-1)">'+I('plus')+' Add stop</button>'
+let side=`<section class="panel mileagePanel"><div class="row between"><h3 class=row>${I('meter')} Mileage</h3><span class="${bad?'danger':'tag'}">${bad?'Over limit':I('check')+' Within limit'}</span></div>${dailySummary(actual)}${mileageFold(`<p class=note>Noon to noon · No carryover</p><b>Trip total · ${forecast} / 600 km</b>${mileageSource(plans)}<div class=pair><div><small class=row>${I('clock')} Drive time</small><b>${dur(drive)||'0m'}</b></div><div><small class=row>${I('fuel')} Est. fuel</small><b>${lit(dist)} L</b></div></div><p class=note>${5+day} Jan itinerary · ${dist} km. Each drive counts on the rental day it starts.</p><button class="outline full" onclick="page=2;render();window.scrollTo(0,0)">Track mileage</button>`,'sideMileage',actual)}</section>`
 let groups=[...new Set(a.map(s=>places[s.p][1]))]
 let area=`<section class=panel><h3 class=row>${I('pin')} Stops by area</h3>${groups.map(g=>`<div class=chunk><strong>${esc(g)}</strong><p>${a.filter(s=>places[s.p][1]===g).map(s=>esc(s.n)).join(' · ')}</p></div>`).join('')}</section>`
 let list=a.map(s=>tripCard(s,false)).join('')
 let route=a.map(s=>tripCard(s,true)).join('')
 let breakdown=plans.map((items,index)=>`<div class="row between routeDay"><span>${5+index} Jan<small style="display:block">${roadStatus(items)}</small></span><b>${fmtKm(items.reduce((sum,s)=>sum+s.kms,0))} km</b></div>`).join('')
-let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small>${bar(state.actual[i]===''?'Planned':'Logged',actual[i],dailyCap)}<button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.google?'Google Maps':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
-$('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class=panel>${page===0?title(days[day]+', '+(5+day)+' Jan')+`<button class="quick full" style="display:none" onclick="page=2;render()">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L &nbsp; | &nbsp; D${r+1} · ${actual[r]}/200 km</button>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+add:page===1?title('Directions')+`${route||'<p>No stops yet.</p>'}<button class="outline full" onclick="optimize()">${I('leaf')} Optimize route</button>`+add:title('Daily mileage')+'<p class=note>Each rental day has a separate 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start, and walking is excluded.</p>'+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans)}</section>${page!==2?dayOverview(a,dist):''}<aside>${page===2?`<section class=panel><h3>All three rental days</h3><p class=note>3 days × 200 km = 600 km</p><b>${forecast} km forecast</b><p class=note>Planned total · ${tot} km. Logged distances replace the plan for each completed rental day. Extra kilometres on one day cannot be offset by another.</p><strong>${lit(tot)} L planned · ${state.eff} km/L</strong><button class="outline full" onclick="settings()">Adjust fuel economy</button></section>`:side+area}<section class=panel><h3 class=row>${I('leaf')} Driving notes</h3><p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>Google Routes supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small></section></aside></div>`
+let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small><p>${state.actual[i]===''?'Planned':'Logged'} · ${actual[i]} km</p><button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.google?'Google Maps':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
+$('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class="panel ${page===2?'mileagePanel':''}">${page===0?title(days[day]+', '+(5+day)+' Jan')+`<button class="quick full" style="display:none" onclick="page=2;render()">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L &nbsp; | &nbsp; D${r+1} · ${actual[r]}/200 km</button>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+add:page===1?title('Directions')+`${route||'<p>No stops yet.</p>'}<button class="outline full" onclick="optimize()">${I('leaf')} Optimize route</button>`+add:title('Daily mileage')+dailySummary(actual)+mileageFold('<p class=note>Each rental day has a separate 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start, and walking is excluded.</p>'+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans),'dailyMileage',actual)}</section>${page!==2?dayOverview(a,dist):''}<aside>${page===2?`<section class=panel><h3>All three rental days</h3><p class=note>3 days × 200 km = 600 km</p><b>${forecast} km forecast</b><p class=note>Planned total · ${tot} km. Logged distances replace the plan for each completed rental day. Extra kilometres on one day cannot be offset by another.</p><strong>${lit(tot)} L planned · ${state.eff} km/L</strong><button class="outline full" onclick="settings()">Adjust fuel economy</button></section>`:side+area}<section class=panel><h3 class=row>${I('leaf')} Driving notes</h3><p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>Google Routes supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small></section></aside></div>`
 if(!reduceMotion())document.querySelectorAll('#content .bar>div').forEach((el,i)=>{
  const prev=widths[i],target=parseFloat(el.style.width)
  if(prev&&Math.abs(prev.percent-target)>.05)el.animate([{width:prev.percent+'%',backgroundColor:prev.color},{width:el.style.width,backgroundColor:getComputedStyle(el).backgroundColor}],{duration:1250,easing:'cubic-bezier(.23,.72,.25,1)'})
@@ -250,15 +255,17 @@ function tripCard(s,mapPage){
  const canMove=movable(s)&&state.days[day].filter(movable).length>1
  const spot=esc(places[s.p][0]),name=esc(s.n)
  const late=conflict(s)
+ const finish=s.manualTime?s.t+(s.tripSpan??s.d):s.end
+ const hasEnd=finish>plannedTime(s)&&(!isEnd(s)||departureTime(s))
  const travel=s.m?(s.foot?'Walk':s.beforePickup?'Before pickup':s.kms+' km'+(s.google?'':' est.'))+' · '+dur(s.m):''
  return `<article class="tripItem" data-index="${s.i}" data-move="${canMove}">
  <div class=when><div class=markers>${canMove?`<button type=button class=grip title="Drag to move or tap for options" aria-label="Move ${name}" aria-expanded=false>${gripIcon}</button>`:''}<span class=stepNo>${s.i+1}</span></div>
- <time>${stopTime(s)}</time>${isEnd(s)&&departureTime(s)?'<small>Depart</small>':''}<div class=stem></div></div>
+ <time aria-label="Start ${stopTime(s)}">${stopTime(s)}</time>${isEnd(s)&&departureTime(s)?'<small>Depart</small>':''}${hasEnd?`<div class=stem></div><time class=endTime aria-label="End ${mapClock(finish)}">${mapClock(finish)}</time>`:''}</div>
  <div class=cardBody><div class=cardIntro><div class=stopText><strong><i class="badge ${s.k}">${I(s.k)}</i><span>${mapPage?spot:name}</span></strong>${spot!==name?`<p>${mapPage?name:spot}</p>`:''}</div>${editBtn(s)}</div>
  ${travel?`<small class=journey>${I(s.foot?'pin':'car')}${travel}</small>`:''}
  ${late?`<p class=timingAlert>${late}</p>`:''}
  <div class=detailButtons><button type=button class=detailsToggle aria-expanded=false aria-controls="info-${s.i}">Details ${chevron}</button>${mapPage?`<button type=button class=locate onclick="focusDayStop(${s.i})">${I('pin')} Locate</button>`:''}</div>
- <div class=extraInfo id="info-${s.i}" hidden>${detailsFor(s,true)}${!isEnd(s)?field('End',mapClock(s.manualTime?s.t+(s.tripSpan??s.d):s.end)):''}
+ <div class=extraInfo id="info-${s.i}" hidden>${detailsFor(s,true)}
  ${s.m?field('Travel',mapClock(s.depart)+' departure · '+mapClock(s.arrival)+' arrival'+(s.kms?' · Rental day '+(s.win+1):'')):''}
  <a target=_blank rel=noopener href="${s.m?maps(s):openPlace(s.p)}">${I('pin')} Google Maps</a></div></div>
  <div class=moreMap hidden>${mapBox(s.p,s.i)}</div></article>`
@@ -510,3 +517,12 @@ function makeDial(el,count,initial){
  }
  return {read,set}
 }
+
+// Brief activation feedback for actions that don't retain a selected state.
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button,summary,a.native')
+ if(!button||button.closest('.canvas,.mapview')||button.disabled)return
+ button.classList.add('justClicked')
+ clearTimeout(button.pressTimeout)
+ button.pressTimeout=setTimeout(()=>button.classList.remove('justClicked'),360)
+},true)
