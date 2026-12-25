@@ -119,15 +119,10 @@ main,.head{width:min(1500px,94%)}
 .mapLayers button{flex:1;min-height:36px;font-size:14px;color:#614434;border-radius:8px}
 .mapLayers button[aria-pressed=true]{background:#fff;color:#4a713a;box-shadow:0 1px 4px #4d332416;font-weight:700}
 .whole .pinlayer{z-index:2}
-.whole .mapTimes:not([hidden]){position:absolute;z-index:3;left:8px;top:100px;bottom:44px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain;pointer-events:none;padding:3px 6px 3px 2px}
-.whole .mapTimes button{pointer-events:auto;background:#fff;border:1px solid #e9e0d5;box-shadow:0 1px 4px #4d332440;color:#4d3324;min-height:35px;flex:none;justify-content:flex-start;gap:5px;font-size:13px;font-variant-numeric:tabular-nums;padding:3px 7px 3px 4px;white-space:nowrap}
-.whole .mapTimes button.active{background:#9e4356;color:#fff}
 .whole .daypin{width:max-content;max-height:190px;box-shadow:0 2px 7px #4d332440;scrollbar-width:thin}
 .whole .daypin button{min-height:34px!important}
-.whole .daypin button:hover,.whole .mapTimes button:hover{background:#4a713a!important;color:white}
-.whole .surface:has(.mapTimes:not([hidden])){min-height:385px}
-@media(max-width:600px){.whole .mapTimes:not([hidden]){left:4px;top:102px;bottom:45px}.whole .surface:has(.mapTimes:not([hidden])){min-height:405px}}
-.whole .surface{min-height:420px}.whole .surface:has(.mapTimes:not([hidden])){min-height:470px}
+.whole .daypin button:hover{background:#4a713a!important;color:white}
+.whole .surface{min-height:440px}
 .roadStatus{margin-top:12px;color:#4a713a;font-size:14px}.roadStatus button{margin:6px 0}.routeSource{color:#4a713a;display:block;font-weight:650}.surface:has(.pinlayer[hidden]):not(:has(iframe)):before{content:'Checking Google road distances…';display:grid;place-items:center;height:100%;color:#4a713a}
 .routeDay{padding:10px 0;border-bottom:1px solid var(--line)}.routeDay b{font-variant-numeric:tabular-nums}
 .dailyAlert{margin:6px 0 12px}.chunk>small+.stat{margin-top:8px}.chunk>.bar+small{display:inline-block;margin-bottom:5px}
@@ -225,7 +220,6 @@ dialog[open].closing::backdrop{animation:shadeIn .2s ease-in reverse forwards}
 .whole .surface [data-stop]:hover{background:#eaf1e0!important;color:#355529!important}
 .whole .surface [data-stop].active{background:#4a713a!important;color:white!important;border-color:#4a713a;box-shadow:0 2px 6px #4d332440}
 .whole .surface [data-stop].active span{color:#4a713a;background:white}
-.whole .surface .mapTimes:not([hidden]){bottom:var(--cardSpace,44px);pointer-events:auto;touch-action:pan-y}
 .whole .surface .focuscard{position:absolute;bottom:30px;left:10px;right:52px;max-width:335px;margin-inline:auto;z-index:4;background:white;color:#4d3324;box-shadow:0 5px 24px #4d332440;border:1px solid #e9e0d5;border-radius:16px;padding:6px 12px 11px;max-height:40%;overflow:auto;overscroll-behavior:contain}
 .whole .surface .focuscard strong.row{display:flex;font-size:14px;color:#4a713a}
 .whole .surface .focuscard .row{gap:5px}
@@ -233,21 +227,14 @@ dialog[open].closing::backdrop{animation:shadeIn .2s ease-in reverse forwards}
 .whole .surface .focuscard .field{display:grid;grid-template-columns:68px minmax(0,1fr);gap:6px;align-items:baseline;line-height:1.3;margin:4px 0 0}
 .whole .surface .focuscard .field>span{font-size:11px;letter-spacing:.04em}
 .whole .surface .focuscard .field strong{font-size:15px}
-/* Rounded speech bubbles with a shared tail for stops at the same place. */
+/* Rounded speech bubbles with a separate pointer for each visit. */
 .whole .pinlayer>svg{z-index:1}
-.whole .surface .daypin,.whole .surface .mapTimes button[data-stop]{
+.whole .surface .daypin{
  border:2px solid #355529;border-radius:20px!important;background:white;box-shadow:1px 3px 0 #355529,0 5px 9px #4d33242b
 }
 .whole .surface .daypin{gap:0;scrollbar-width:none}
 .whole .surface .daypin button[data-stop]{border:0;border-radius:0!important;box-shadow:none;padding:4px 9px 4px 5px!important}
-.whole .surface .daypin button[data-stop]+button{border-top:1px solid #d5dfc4}
 .whole .surface .daypin button[data-stop]:focus-visible{outline-offset:-4px}
-.whole .surface .mapTimes:not([hidden]){gap:8px;padding:3px 18px 8px 2px}
-.whole .surface .mapTimes button[data-stop]{position:relative}
-.whole .surface .mapTimes button[data-stop]::before,.whole .surface .mapTimes button[data-stop]::after{
- content:'';position:absolute;right:-13px;bottom:3px;width:16px;height:14px;clip-path:polygon(0 0,100% 100%,0 84%);background:#355529
-}
-.whole .surface .mapTimes button[data-stop]::after{right:-7px;bottom:6px;width:10px;height:9px;background:inherit}
 .whole .surface [data-stop] time{font-weight:720;letter-spacing:-.015em}
 
 /* Fal & Fal */
@@ -289,7 +276,7 @@ body{
  min-height:100vh;
  background-color:var(--banner-pink);
  background-image:
-  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='288' height='192' viewBox='0 0 288 192'%3E%3Cg fill='none' stroke='%23aa6a73' stroke-opacity='.22' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath transform='translate(30 42) rotate(-16)' d='M0 4C-12-4-4-10 0-5C4-10 12-4 0 4Z'/%3E%3Cpath d='M173 130q1 6 5 7-4 1-5 7-1-6-5-7 4-1 5-7Z'/%3E%3C/g%3E%3C/svg%3E"),
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='288' height='192' viewBox='0 0 288 192'%3E%3Cg fill='none' stroke='%23aa6a73' stroke-opacity='.34' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath transform='translate(30 42) rotate(-16)' d='M0 4C-12-4-4-10 0-5C4-10 12-4 0 4Z'/%3E%3Cpath d='M173 130q1 6 5 7-4 1-5 7-1-6-5-7 4-1 5-7Z'/%3E%3Cpath transform='translate(91 87) rotate(16) scale(0.8)' fill='%23e7769a' fill-opacity='.32' d='M0 4C-12-4-4-10 0-5C4-10 12-4 0 4Z'/%3E%3Cpath transform='translate(210 34) rotate(12) scale(1.12)' fill='none' fill-opacity='.32' d='M0 4C-12-4-4-10 0-5C4-10 12-4 0 4Z'/%3E%3Cpath transform='translate(252 157) rotate(-14) scale(0.7)' fill='%23d86591' fill-opacity='.32' d='M0 4C-12-4-4-10 0-5C4-10 12-4 0 4Z'/%3E%3Cpath transform='translate(42 149) rotate(8) scale(1.15)' fill='none' fill-opacity='.32' d='M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7Z'/%3E%3Cpath transform='translate(134 24) rotate(-10) scale(0.86)' fill='%23a88644' fill-opacity='.32' d='M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7Z'/%3E%3Cpath transform='translate(232 89) rotate(7) scale(0.8)' fill='none' fill-opacity='.32' d='M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7Z'/%3E%3Cpath transform='translate(104 163) rotate(-12) scale(0.57)' fill='%23b48643' fill-opacity='.32' d='M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7Z'/%3E%3Cpath transform='translate(55 25) rotate(8) scale(0.48)' fill='%23df81a0' fill-opacity='.32' d='M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7Z'/%3E%3C/g%3E%3C/svg%3E"),
   radial-gradient(circle,#b66b882a 1px,transparent 1.2px),
   linear-gradient(112deg,#ffe7ec55,#fff1eea8 47%,#ffdfef44 90%);
  background-size:288px 192px,16px 16px,100% 100%;
@@ -341,7 +328,6 @@ dialog.wheelSheet.leaving{animation:wheelIn .15s ease-in reverse forwards;pointe
 .tripItem .when{padding-bottom:9px;font-variant-numeric:tabular-nums}
 .tripItem .when time{white-space:nowrap;font-size:13px}
 .tripItem .when .stem{visibility:visible;margin:3px auto;min-height:20px}
-.tripItem .when .endTime{color:#795061;font-weight:580;font-size:12px}
 .remainingRows{display:grid;gap:6px;margin-top:14px}
 .view2:not(:has(#dailyMileage[open]))>aside{display:none}
 .view2{display:block}

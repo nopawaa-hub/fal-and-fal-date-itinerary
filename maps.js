@@ -203,7 +203,7 @@ function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
 let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
-return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=mapTimes hidden aria-label="Stop times">${a.map(timeButton).join('')}</div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading Google Maps…</p>${localStorage.getItem(keyName)?`<button class="outline full" onclick="numberedMode=!numberedMode;render()">${numberedMode?'Google directions':'Show timed pins'}</button>`:''}</section>`}
+return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading Google Maps…</p>${localStorage.getItem(keyName)?`<button class="outline full" onclick="numberedMode=!numberedMode;render()">${numberedMode?'Google directions':'Show timed pins'}</button>`:''}</section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
 buildDayMap(box);box.selectStop(i)
@@ -305,11 +305,12 @@ function mileageSource(a){
 function labelPosition(w,h,x,y,width,height,occupied,points){
 let best=Infinity,position
 let left=Math.max(5,Math.min(w-width-5,x-width/2)),top=Math.max(6,Math.min(h-height-27,y-height/2))
-let xs=[x+13,x-width-13,left,5,w-width-5],ys=[top,y-height-14,y+14,6,h-height-27]
+let xs=[left,x+13,x-width-13,5,w-width-5],ys=[y-height-14,top,y+14,6,h-height-27]
 for(let b of occupied){xs.push(b.r+5,b.l-width-5);ys.push(b.b+5,b.t-height-5)}
 for(let xx of xs)for(let yy of ys){
 let l=Math.round(Math.max(5,Math.min(w-width-5,xx))),t=Math.round(Math.max(6,Math.min(h-height-27,yy))),r=l+width,b=t+height
 let score=Math.hypot(Math.max(l-x,0,x-r),Math.max(t-y,0,y-b))+.15*Math.hypot(l+width/2-x,t+height/2-y)
+if(l===left&&b<=y)score-=3
 if(score>=best)continue
 for(const q of occupied)score+=100*Math.max(0,Math.min(q.r+4,r)-Math.max(l,q.l-4))*Math.max(0,Math.min(q.b+4,b)-Math.max(t,q.t-4))
 for(const p of points)if(p.x>l-8&&p.x<r+8&&p.y>t-8&&p.y<b+8)score+=500
@@ -334,7 +335,7 @@ function speechTail(rect,x,y,selected){
 }
 function buildDayMap(box){
 if(box.selectStop||!box.isConnected)return
-const a=plans[day],sections=daySections(a),get=q=>box.querySelector(q),surface=get('.surface'),canvas=get('.canvas'),layer=get('.pinlayer'),msg=get('.mapmsg'),card=get('.focuscard'),groups=new Map()
+const a=plans[day],sections=daySections(a),get=q=>box.querySelector(q),surface=get('.surface'),canvas=get('.canvas'),layer=get('.pinlayer'),msg=get('.mapmsg'),card=get('.focuscard')
 let selected=-1,viewer=null,project,fit,disposed=false,motion=0
 const anchors=new Map()
 for(const sec of driveSections(a)){
@@ -343,19 +344,15 @@ for(const sec of driveSections(a)){
  for(const [id,loc] of [[sec.ids[index],l.start],[sec.ids[index+1],l.end]])if(id<15&&loc&&!anchors.has(id))anchors.set(id,{lat:loc.latitude,lng:loc.longitude})
  })
 }
-for(let s of a){
-let pt=anchors.get(s.p)||routePoint(s.p),key=JSON.stringify(pt)
-if(!groups.has(key))groups.set(key,{pt,stops:[]})
-groups.get(key).stops.push(s)
-}
-const points=[...groups.values()].map(g=>g.pt)
+const pins=a.map(stop=>({stop,pt:anchors.get(stop.p)||routePoint(stop.p)}))
+const points=[...new Map(pins.map(({pt})=>[pt.lat+','+pt.lng,pt])).values()]
 if(a[0].p!==a[0].from)points.push(routePoint(a[0].from))
 layer.innerHTML='<svg></svg>'
 const leaders=layer.querySelector('svg')
-for(let group of groups.values()){
+for(const pin of pins){
 let div=document.createElement('div');div.className='daypin';div.style.display='none'
-div.innerHTML=group.stops.map(timeButton).join('')
-layer.append(div);group.div=div
+div.innerHTML=timeButton(pin.stop)
+layer.append(div);pin.div=div
 }
 function layout(){
 if(!viewer||!project||!surface.clientWidth)return
@@ -363,7 +360,7 @@ const w=surface.clientWidth,h=surface.clientHeight
 let occupied=[{l:w-54,r:w,t:h-175,b:h}],lines=''
 if(!card.hidden)occupied.push({l:card.offsetLeft,r:card.offsetLeft+card.offsetWidth,t:card.offsetTop,b:card.offsetTop+card.offsetHeight})
 const seen=[]
-for(const {pt,div} of groups.values()){
+for(const {pt,div} of pins){
 const point=project(pt)
 if(!point||point.x<0||point.x>w||point.y<0||point.y>h){div.style.display='none';continue}
 div.style.display='flex'
@@ -422,7 +419,7 @@ function flyTo(pt,targetZoom=16,overview=false){
 canvas.addEventListener('pointerdown',stopFlight,true)
 canvas.addEventListener('wheel',stopFlight,{passive:true,capture:true})
 function fallback(reason){
-viewer=null;layer.hidden=true;canvas.hidden=true;get('.mapTimes').hidden=false
+viewer=null;layer.hidden=true;canvas.hidden=true
 if(!frame){
 frame=document.createElement('iframe')
 frame.title='Google Maps directions for '+(5+day)+' January'
@@ -431,7 +428,14 @@ frame.allowFullscreen=true
 frame.src=previewURL(a);surface.append(frame)
 surface.swapLayer=()=>{const url=new URL((pendingFrame||frame).src);url.searchParams.set('t',satellite?'h':'m');changeFrame(url.href)}
 }
-msg.textContent=(reason?reason+' ':'')+'Tap a time to view the stop.'
+msg.textContent=reason||'Google directions view. Choose Show timed pins for numbered stops.'
+if(reason){
+ const setup=document.createElement('button')
+ setup.className='outline full'
+ setup.textContent='Google Maps settings'
+ setup.onclick=()=>{settings();modal.querySelector('details').open=true}
+ msg.after(setup)
+}
 }
 const note=()=>[a.some(s=>s.p===3)?'Genting shows departure time.':'',a.some(s=>s.arrival>=1440||s.end>=1440)?'+1 means the next day.':''].filter(Boolean).join(' ')
 if(note())get('.mapstats').insertAdjacentHTML('afterend','<small class="timeNote">'+note()+'</small>')
@@ -450,7 +454,6 @@ box.selectStop=i=>{
   b.setAttribute('aria-pressed',String(on))
  })
  if(i<0){hideCard();if(viewer)fit(true);if(frame){
- get('.mapTimes').scrollTo({top:0,behavior:reduceMotion()?'instant':'smooth'})
  changeFrame(previewURL(a),true)
 }return}
  const s=a[i]
@@ -461,12 +464,10 @@ box.selectStop=i=>{
  if(!reduceMotion())card.animate([{opacity:0,transform:'translateY(14px) scale(.98)'},{opacity:1,transform:'none'}],{duration:300,easing:'cubic-bezier(.16,1,.3,1)'})
  if(viewer){layout();flyTo(anchors.get(s.p)||routePoint(s.p))}
  if(frame){
-  const rail=get('.mapTimes'),active=rail.querySelector('.active')
-  if(active)rail.scrollTo({top:active.offsetTop-(rail.clientHeight-active.offsetHeight)/2,behavior:reduceMotion()?'instant':'smooth'})
   changeFrame('https://maps.google.com/maps?output=embed&t='+(satellite?'h':'m')+'&z=16&q='+encodeURIComponent(namedPoint(s.p)))
  }
 }
-function authError(){fallback('Google Maps could not verify the key.')}
+function authError(){if(!frame)fallback('Google could not verify the key for timed pins. Check your Maps settings.')}
 let resize=new ResizeObserver(()=>{if(viewer){if(selected<0)fit();else layout()}})
 resize.observe(surface)
 let cleanup=new MutationObserver(()=>{if(!box.isConnected){disposed=true;stopFlight();resize.disconnect();cleanup.disconnect();window.removeEventListener('mapautherror',authError);box.overlay?.setMap(null)}})
@@ -480,7 +481,7 @@ let api=await loadGoogle(),{Map:GMap}=await api.importLibrary('maps')
 if(disposed)return;if(authFailed){authError();return}
 let bounds=new api.LatLngBounds();points.forEach(p=>bounds.extend(p))
 const map=new GMap(canvas,{center:points[0],isFractionalZoomEnabled:true,zoom:12,streetViewControl:false,mapTypeId:satellite?'hybrid':'roadmap',mapTypeControl:false,fullscreenControl:false,gestureHandling:'greedy',clickableIcons:false,zoomControl:true})
-viewer=map;surface.klMap=map;layer.hidden=false;get('.mapTimes').hidden=true
+viewer=map;surface.klMap=map;layer.hidden=false
 fit=(animated=false)=>{
  const projection=map.getProjection()
  if(!animated||!projection){
@@ -517,5 +518,5 @@ if(failed&&failed===sections.length){msg.textContent='Road directions unavailabl
 if(selected<0)fit()
 msg.textContent=!sections.length?'All stops are at one location.':failed?'Some legs are unavailable. Open in Google Maps to see driving directions.':'Driving route in blue. Times and distances are estimates.'
 }
-start().catch(()=>fallback('Google Maps is unavailable.'))
+start().catch(()=>{if(!disposed&&!frame)fallback('Timed pins couldn’t load. Check your connection or Maps key.')})
 }
