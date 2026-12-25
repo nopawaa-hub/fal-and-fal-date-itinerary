@@ -45,7 +45,7 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(localStorage.getItem(keyName)||localStorage.getItem(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Soft pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="Paste your Geoapify API key"></label>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys are stored in this browser only; counters are local safeguards.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="Paste your Geoapify API key"></label>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys are stored in this browser only; counters are local safeguards.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 function storeKey(v){
  if(v.streetStyle)localStorage.setItem('falMapStyle',v.streetStyle)
  localStorage.setItem('klManualV2',v.manual?'1':'0')
@@ -71,13 +71,41 @@ function tileStyle(){
  const tiles=satellite?base+'satellite/tile/{z}/{x}/{y}?apiVersion=2&key='+key:base+'raster/tile/{z}/{x}/{y}?apiVersion=2&style=street-light&tileSize=256&key='+key
  return {version:8,sources:{basemap:{type:'raster',tiles:[tiles],tileSize:256,maxzoom:satellite?19:22,attribution:'© <a href="https://www.tomtom.com/" target="_blank" rel="noopener">TomTom</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'+(satellite?' · Vantor':'')}},layers:[{id:'basemap',type:'raster',source:'basemap',paint:streetPaint()}]}
 }
+let pastelStyle
+function tintStyle(style){
+ if(!style.layers?.length||!Object.values(style.sources||{}).some(src=>src.type==='vector'))throw Error('No vector layers')
+ for(const l of style.layers){
+  const id=(l.id+' '+l['source-layer']).toLowerCase(),p=l.paint??={}
+  if(l.type==='background')p['background-color']='#fff8f2'
+  if(l.type==='fill'){
+   const color=/water|ocean|lake|river/.test(id)?'#b7deea':/building/.test(id)?'#f1d6df':/forest|wood/.test(id)?'#a0bf92':/park|grass|garden|green|vegetation/.test(id)?'#c6dcb0':/residential|urban|landcover/.test(id)?'#fbefe9':null
+   if(color)p['fill-color']=color
+  }
+  if(l.type==='line'&&/road|street|motorway|highway/.test(id))p['line-color']=/case|casing|outline/.test(id)?'#e2cfbd':/motorway|trunk|highway/.test(id)?'#edc799':'#fffefa'
+  if(l.type==='symbol'&&l.layout?.['text-field'])Object.assign(p,{'text-color':/water|river/.test(id)?'#326477':'#553929','text-halo-color':'#fffaf4','text-halo-width':1.4})
+ }
+ return style
+}
+async function styledMap(){
+ if(satellite||mapTheme()!=='soft')return tileStyle()
+ if(!pastelStyle)pastelStyle=fetch('https://api.tomtom.com/maps/orbis/assets/styles/0.*/style?apiVersion=1&map=basic_street-light&key='+encodeURIComponent(localStorage.getItem(keyName)),{signal:AbortSignal.timeout(6000),cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Style unavailable');return tintStyle(await r.json())}).catch(()=>null)
+ const style=await pastelStyle
+ return !satellite&&mapTheme()==='soft'&&style?structuredClone(style):tileStyle()
+}
 async function createMap(container,center,zoom=14){
- const maplibre=await loadMapLibre()
+ const [maplibre,style]=await Promise.all([loadMapLibre(),styledMap()])
  if(!container.isConnected)throw Error('Map closed')
- const map=new maplibre.Map({container,style:tileStyle(),center:[center.lng,center.lat],zoom,attributionControl:true,maxZoom:20,transformRequest:(url,type)=>{
- if(type==='Tile'&&url.startsWith('https://api.tomtom.com/'))takeRequest('Tiles')
+ const map=new maplibre.Map({container,style,center:[center.lng,center.lat],zoom,attributionControl:true,maxZoom:20,transformRequest:(url,type)=>{
+ if(url.startsWith('https://api.tomtom.com/')){
+  if(type==='Tile')takeRequest('Tiles')
+  const u=new URL(url);u.searchParams.set('key',localStorage.getItem(keyName));url=u.href
+ }
  return {url}
  }})
+ let vector=Object.values(style.sources).some(src=>src.type==='vector')
+ let revision=0
+ container.swapLayer=async()=>{const id=++revision,updated=await styledMap();if(id!==revision||!container.isConnected)return;vector=Object.values(updated.sources).some(src=>src.type==='vector');map.setStyle(updated,{diff:false})}
+ map.on('error',e=>{if(vector&&container.isConnected&&e.sourceId!=='day-route'){vector=false;pastelStyle=Promise.resolve(null);map.setStyle(tileStyle(),{diff:false})}})
  map.addControl(new maplibre.NavigationControl({showCompass:false}),'top-right')
  return {map,maplibre}
 }
@@ -132,7 +160,7 @@ async function pickerMap(view,center,select,status){
  const point=ll=>({lat:ll.lat,lng:ll.lng,adjust:true,name:'Dropped pin'})
  marker.on('dragend',()=>select(point(marker.getLngLat())))
  map.on('click',e=>select(point(e.lngLat)))
- view.swapLayer=()=>map.setStyle(tileStyle())
+
  map.on('error',e=>{if(view.isConnected)status.textContent=providerFailures.Tiles||'Map tiles unavailable. Check the TomTom key or connection. Search and coordinates still work.'})
  const dialog=view.closest('dialog');let cleaned=false;const release=()=>{if(cleaned)return;cleaned=true;observer.disconnect();dialog?.removeEventListener('close',release);map.remove()};const observer=new MutationObserver(()=>{if(!view.isConnected)release()});dialog?.addEventListener('close',release,{once:true})
  observer.observe(document.body,{subtree:true,childList:true})
@@ -503,7 +531,7 @@ async function start(){
  }
  map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('resize',layout)
  map.on('error',()=>{if(!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
- surface.swapLayer=()=>map.setStyle(tileStyle())
+ surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
  msg.textContent=features.length===sections.length?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
 }

@@ -248,6 +248,59 @@ if($('timeHint')){
  f.t.oninput=f.finish.oninput=hint;hint()
 }
 setupTimeFields(modal.querySelector('form'),oldLeg)
+if(i<0)guideStop(modal.querySelector('form'))
+}
+function guideStop(form){
+ const f=form.elements,submit=form.querySelector('button.full.solid'),dest=form.querySelector('.destinationEditor')
+ const pages=[[dest],[form.querySelector('.activityRow'),$('iconGrid'),f.note.closest('label')],[form.querySelector('.timePair'),form.querySelector('.nextMorning'),$('timeHint')].filter(Boolean),[]]
+ const labels=['Where are you going?','What’s the plan?','When are you going?','Check your stop']
+ const head=document.createElement('div'),review=document.createElement('div'),actions=document.createElement('div')
+ head.className='guideHead';head.setAttribute('aria-live','polite')
+ head.innerHTML='<small></small><div class=progressSteps><i></i><i></i><i></i><i></i></div><h3 tabindex="-1"></h3>'
+ review.className='guideReview';pages[3].push(review)
+ actions.className='guideButtons'
+ actions.innerHTML='<button type=button class=outline>Back</button><button type=button>Skip</button><button type=button class=solid>Next</button>'
+ const [back,skip,next]=actions.children
+ form.classList.add('guided');form.prepend(head);form.insertBefore(review,$('err'));form.append(actions);actions.append(submit)
+ const original=form.onsubmit
+ let step=0
+ const start=f.t.value,finish=f.finish.value
+ function showStep(n){
+  step=n;$('err').textContent=''
+  pages.forEach((nodes,i)=>nodes.forEach(node=>{if(node.id!=='iconGrid'||i!==n)node.hidden=i!==n}))
+  $('iconGrid').hidden=true;form.querySelector('.iconChoice').setAttribute('aria-expanded','false')
+  head.querySelector('small').textContent=(day+5)+' Jan · Step '+(n+1)+' of 4'
+  head.querySelectorAll('i').forEach((el,i)=>el.classList.toggle('done',i<=n))
+  head.querySelector('h3').textContent=labels[n]
+  back.hidden=!n;skip.hidden=n!==1&&n!==2;next.hidden=n===3;submit.hidden=n!==3
+  if(n===3){
+   const place=f.p.value==='-1'?f.place.value:places[+f.p.value][0],activity=f.n.value.trim()||place
+   const k=f.iconChoice.value==='auto'?guessIcon(activity):f.iconChoice.value
+   review.innerHTML='<strong>'+I(k)+esc(activity)+'</strong>'+(activity===place?'':'<p>'+esc(place)+'</p>')+'<p>'+time(parseClock(f.t.value))+' – '+time(parseClock(f.finish.value))+(f.tomorrow?.checked?' · '+(6+day)+' Jan':'')+(f.finish.value<f.t.value?' (+1 day)':'')+'</p>'+(f.note.value?'<p>'+esc(f.note.value)+'</p>':'')+'<small>Travel time can shift your arrival.</small>'
+  }
+  modal.scrollTop=0
+  if(n===0)window.dispatchEvent(new Event('resize'))
+  if(n)head.querySelector('h3').focus({preventScroll:true})
+ }
+ function advance(){
+  if(step===0){
+   if(!f.p.value)return fail('Choose a search result, tap the map or select a saved place.')
+   if(f.p.value==='-1'&&(!f.place.value.trim()||!f.area.value.trim()||!form.reportValidity()))return fail('Check the name, area and pin for this destination.')
+  }
+  if(step===2){const length=(parseClock(f.finish.value)-parseClock(f.t.value)+1440)%1440;if(!length||length>720)return fail('Choose an end within 12 hours of the start.')}
+  if(step<3)showStep(step+1)
+ }
+ next.onclick=advance;back.onclick=()=>showStep(step-1)
+ skip.onclick=()=>{
+  if(step===1){f.n.value='';f.note.value='';f.iconChoice.value='auto';form.updateActivity()}
+  if(step===2){f.t.value=start;f.finish.value=finish;if(f.tomorrow)f.tomorrow.checked=false;f.t.oninput();f.finish.oninput()}
+  advance()
+ }
+ form.onsubmit=e=>{if(step===3)return original(e);e.preventDefault();advance()}
+ dest.querySelector('strong').hidden=true
+ const tips=document.createElement('p');tips.textContent='Skip to use the place name and an automatic icon.';pages[1].push(tips);f.note.closest('label').after(tips)
+ const timing=document.createElement('p');timing.textContent='Skip to use '+time(parseClock(start))+' – '+time(parseClock(finish))+'.';pages[2].push(timing);$('timeHint').after(timing)
+ showStep(0)
 }
 function inputClock(m){return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 function parseClock(v){let [h,m]=v.split(':').map(Number);return h*60+m}

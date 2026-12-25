@@ -376,3 +376,19 @@ body .maplibregl-map .maplibregl-ctrl-group button{width:38px;height:38px;paddin
 body .maplibregl-map .maplibregl-ctrl-group button:hover{background:#fae6ec}
 body .maplibregl-map .maplibregl-ctrl-attrib a{display:inline;min-height:0;background:none;border:0;padding:0;font:inherit}
 body .maplibregl-map .maplibregl-ctrl-attrib-button{min-height:24px;padding:0}
+
+dialog .guided [hidden]{display:none!important}
+.guided .guideHead{margin:12px 0}
+.guided .guideHead h3{outline:none;font-size:21px;letter-spacing:-.5px;margin:12px 0}
+.guideHead small{color:var(--green);font-weight:650}
+.progressSteps{display:flex;gap:5px;margin-top:6px}
+.progressSteps i{flex:1;height:5px;background:#f5dce5;border-radius:6px}
+.progressSteps .done{background:#63814c}
+.guideButtons{position:sticky;bottom:0;z-index:6;display:flex;align-items:center;gap:6px;padding:10px 0 2px;background:var(--cream);box-shadow:0 10px 0 6px var(--cream)}
+.guideButtons button{margin:0!important;min-height:46px}
+.guideButtons .solid{flex:1;width:auto}
+.guideReview{display:grid;gap:10px;background:#f8f1e9;padding:18px;border-radius:14px}
+.guideReview strong{display:flex;gap:9px;align-items:center;font-size:18px}
+.guided .mapview{height:clamp(150px,24dvh,225px)}
+.guided .mapbody .hits{max-height:160px}
+.guided #err:not(:empty){padding:8px 0}
