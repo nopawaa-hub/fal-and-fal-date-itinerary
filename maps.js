@@ -45,16 +45,46 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(localStorage.getItem(keyName)||localStorage.getItem(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="Paste your Geoapify API key"></label>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys are stored in this browser only; counters are local safeguards.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
-function storeKey(v){
- if(v.streetStyle)localStorage.setItem('falMapStyle',v.streetStyle)
- localStorage.setItem('klManualV2',v.manual?'1':'0')
- let changed=false
- for(const [key,value,clear] of [[keyName,v.mapsKey,v.clearKey],[geoKey,v.geoKey,v.clearGeoKey]]){
-  if(clear){localStorage.removeItem(key);changed=true}
-  else if(value?.trim()){localStorage.setItem(key,value.trim());changed=true}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="${localStorage.getItem(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${localStorage.getItem(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="${localStorage.getItem(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${localStorage.getItem(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+const keyFields=[[keyName,'mapsKey','clearKey'],[geoKey,'geoKey','clearGeoKey']]
+function writeKey(key,value){
+ if(value)localStorage.setItem(key,value)
+ else localStorage.removeItem(key)
+ if(localStorage.getItem(key)!==(value||null))throw Error('Storage unavailable')
+}
+function bindKeySettings(form){
+ const initial=keyFields.map(([key])=>localStorage.getItem(key))
+ for(const [key,name] of keyFields){
+  const input=form.elements[name],status=form.querySelector('[data-status='+name+']')
+  function saveNew(){
+   const value=input.value.trim()
+   if(!value||localStorage.getItem(key))return
+   try{
+    writeKey(key,value)
+    input.value='';input.placeholder='••••••••  Saved on this browser'
+    status.textContent='Saved on this browser. Close settings to use your key.'
+    const summary=input.closest('details').querySelector('summary')
+    summary.firstChild.nodeValue=summary.firstChild.nodeValue.replace('Set up','Key saved')
+   }catch{status.textContent='Could not save the key. Check browser storage and try again.'}
+  }
+  input.addEventListener('input',e=>{if(e.inputType==='insertFromPaste'||e.inputType==='insertReplacementText')saveNew()})
+  input.addEventListener('change',saveNew)
  }
- if(changed)setTimeout(()=>location.reload(),150)
+ modal.addEventListener('close',()=>{
+  if(keyFields.some(([key],i)=>localStorage.getItem(key)!==initial[i]))location.reload()
+ },{once:true})
+}
+function storeKey(v){
+ try{
+  for(const [key,name,clear] of keyFields){
+   const value=v[name]?.trim()
+   if(v[clear])writeKey(key,null)
+   else if(value)writeKey(key,value)
+  }
+  if(v.streetStyle)localStorage.setItem('falMapStyle',v.streetStyle)
+  localStorage.setItem('klManualV2',v.manual?'1':'0')
+  return true
+ }catch{return fail('Could not save settings. Check that this site can store data in your browser.')}
 }
 // These are external navigation URLs, never API calls or embedded map requests.
 function openPlace(p){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(destination(p))}
