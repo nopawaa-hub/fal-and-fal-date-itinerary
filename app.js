@@ -1,4 +1,10 @@
 const paths={
+coffee:'M3 9h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM17 10h2a3 3 0 0 1 0 6h-2M6 3v3m5-3v3m5-3v3',
+heart:'M12 21 3 12C-2 4 8 0 12 7c4-7 14-3 9 5z',
+bag:'M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4',
+camera:'M3 7h5l2-3h4l2 3h5v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+film:'M3 5h18v14H3zM7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4',
+
 trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
 route:'M6 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6h11a4 4 0 0 1 0 8H7a3 3 0 1 0 3 3M17 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
 calendar:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2M8 17h2',
@@ -58,8 +64,8 @@ if(l)return l
 if(!hasCoords(a)||!hasCoords(b))return [0,0]
 let A=places[a],B=places[b],dist=Math.ceil(Math.hypot(A[2]-B[2],A[3]-B[3])*111*([a,b].includes(3)?1.58:1.4))+1
 return [dist,Math.ceil((dist*(dist>25?1.35:2.3)+10)/5)*5]}
-const isPickup=s=>s?.lock&&s.n==='Rental car pickup'
-const isEnd=s=>s?.lock&&(s.n==='Rental car return'||(!s.t&&s.d===0))
+const isPickup=s=>s?.lock&&(s.eventType==='pickup'||(!s.eventType&&s.n==='Rental car pickup'))
+const isEnd=s=>s?.lock&&(s.eventType==='return'||(!s.eventType&&(s.n==='Rental car return'||(!s.t&&s.d===0))))
 const movable=s=>!isEnd(s)
 function fmtKm(k){return +(Math.round(k*1000)/1000).toFixed(3)}
 function driveMinutes(a){return Math.ceil(a.reduce((total,s)=>total+s.driveSeconds,0)/60)}
@@ -135,7 +141,7 @@ let list=a.map(s=>tripCard(s,false)).join('')
 let route=a.map(s=>tripCard(s,true)).join('')
 let breakdown=plans.map((items,index)=>`<div class="row between routeDay"><span>${5+index} Jan<small style="display:block">${roadStatus(items)}</small></span><b>${fmtKm(items.reduce((sum,s)=>sum+s.kms,0))} km</b></div>`).join('')
 let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small><p>${state.actual[i]===''?'Planned':'Logged'} · ${actual[i]} km</p><button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.routed?'TomTom':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
-const mapSignature=JSON.stringify([day,satellite,!!localStorage.getItem(keyName),loadingRoads,a.map(s=>[s.p,s.n,s.i,s.t,s.depart,s.arrival,s.end,s.m,s.kms,s.routed,s.manualTime,s.returnTarget,s.returnMode]),daySections(a).map(sec=>[routeBody(sec),roadResults.has(routeBody(sec)),roadErrors.get(routeBody(sec))])])
+const mapSignature=JSON.stringify([day,mapTheme(),satellite,!!localStorage.getItem(keyName),loadingRoads,a.map(s=>[s.p,s.n,s.i,s.t,s.depart,s.arrival,s.end,s.m,s.kms,s.routed,s.manualTime,s.returnTarget,s.returnMode]),daySections(a).map(sec=>[routeBody(sec),roadResults.has(routeBody(sec)),roadErrors.get(routeBody(sec))])])
 const retain=oldMap&&page!==2&&oldMap.dataset.signature===mapSignature
 $('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class="panel ${page===2?'mileagePanel':''}">${page===0?title(days[day]+', '+(5+day)+' Jan')+`<button class="quick full" style="display:none" onclick="page=2;render()">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L &nbsp; | &nbsp; D${r+1} · ${actual[r]}/200 km</button>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+add:page===1?title('Directions')+`${route||'<p>No stops yet.</p>'}<button class="outline full" onclick="optimize()">${I('leaf')} Optimize route</button>`+add:title('Daily mileage')+dailySummary(actual)+mileageFold('<p class=note>Each rental day has a separate 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start, and walking is excluded.</p>'+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans),'dailyMileage',actual)}</section>${page!==2?dayOverview(a,dist):''}<aside>${page===2?`<section class=panel><h3>All three rental days</h3><p class=note>3 days × 200 km = 600 km</p><b>${forecast} km forecast</b><p class=note>Planned total · ${tot} km. Logged distances replace the plan for each completed rental day. Extra kilometres on one day cannot be offset by another.</p><strong>${lit(tot)} L planned · ${state.eff} km/L</strong><button class="outline full" onclick="settings()">Adjust fuel economy</button></section>`:side+area}<section class=panel><h3 class=row>${I('leaf')} Driving notes</h3><p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>TomTom supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small></section></aside></div>`
 if(!reduceMotion())document.querySelectorAll('#content .bar>div').forEach((el,i)=>{
@@ -165,16 +171,40 @@ function returnFields(s,i){
 let leg=plans[day][i],value=s.returnTarget??forecastTime(leg)
 return `<label>Return timing<select name=mode><option value=arrive ${s.returnMode!=='leave'?'selected':''}>Arrive at ${esc(places[s.p][0])}</option><option value=leave ${s.returnMode==='leave'?'selected':''}>Leave previous stop</option></select></label><div class=row><label>Time<input name=target type=time value="${String(Math.floor(value/60)%24).padStart(2,'0')}:${String(value%60).padStart(2,'0')}"></label><label>Date<select name=offset><option value=0>${5+day} Jan</option>${day<3?`<option value=1440 ${value>=1440?'selected':''}>${6+day} Jan</option>`:''}</select></label></div><p>${day===3?'The rental is due by noon on 8 Jan.':'For a return after midnight, choose the following date.'} Clear the time to restore automatic timing.</p><button type=button class=outline onclick="clearReturn(this.form)">Use automatic timing</button>`
 }
+const activityIcons={heart:'Date',coffee:'Café',food:'Meal',bag:'Shopping',camera:'Photos',leaf:'Nature',play:'Games',film:'Movie',car:'Drive',fuel:'Fuel',bed:'Rest',moon:'Night',pin:'Place'}
+function guessIcon(text,fallback='pin'){
+ const rules=[
+ ['fuel','fuel|petrol|gas station|refuel|minyak'],['coffee','coffee|cafe|matcha|kopi|latte|tea|brunch|dessert'],
+ ['food','breakfast|lunch|dinner|supper|eat|food|meal|makan|sarapan|restaurant|restoran|nasi|pizza|ramen'],
+ ['film','movie|cinema|film|wayang|gsc|tgv'],['play','game|games|gaming|arcade|bowling|karaoke|sport|badminton|play'],
+ ['camera','photo|photos|photography|photoshoot|selfie|museum|gallery|sightseeing'],['bag','shop|shopping|mall|market|pasar|beli'],
+ ['bed','rest|sleep|hotel|check in|check out|nap|stay|rehat|tidur'],['car','drive|pickup|pick up|car|parking|rental|return|bus|grab|kereta'],
+ ['leaf','park|garden|gardens|nature|hike|hiking|walk|taman|picnic'],['moon','night|sunset|genting|malam'],['heart','date|love|anniversary|romantic|surprise']]
+ const t=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[-_]/g,' ')
+ return rules.find(([,words])=>new RegExp('\\b('+words+')\\b').test(t))?.[0]||fallback
+}
+function activityFields(s){
+ return `<div class="activityRow"><label>Activity name<input name=n maxlength=80 value="${esc(s.n)}" placeholder="e.g. Dinner date"></label><label>Icon<button class="iconChoice outline" type=button aria-expanded=false aria-controls=iconGrid></button></label></div>
+ <input type=hidden name=iconChoice value="${Object.hasOwn(activityIcons,s.iconChoice)?s.iconChoice:'auto'}"><div hidden id=iconGrid>${Object.entries({auto:'Auto',...activityIcons}).map(([k,title])=>`<button type=button data-symbol="${k}">${I(k==='auto'?'settings':k)}${title}</button>`).join('')}</div>`
+}
+function wireActivity(s){
+ const f=modal.querySelector('form'),btn=f.querySelector('.iconChoice'),grid=$('iconGrid'),field=f.elements.iconChoice
+ const update=()=>{const auto=field.value==='auto',k=auto?guessIcon(f.elements.n.value.trim()||(f.elements.p.value==='-1'?f.elements.place.value:places[f.elements.p.value]?.[0])||'',f.elements.n.value===s.n&&!s.iconChoice?s.k:'pin'):field.value
+ btn.innerHTML=I(k)+'<span>'+(auto?'Auto':activityIcons[k])+'</span>';btn.setAttribute('aria-label','Choose icon, '+(auto?'automatic ':'')+activityIcons[k])
+ grid.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.symbol===field.value)))}
+ btn.onclick=()=>{grid.hidden=!grid.hidden;btn.setAttribute('aria-expanded',String(!grid.hidden))}
+ grid.onclick=e=>{const b=e.target.closest('button');if(b){field.value=b.dataset.symbol;update();btn.click();btn.focus()}}
+ f.addEventListener('input',update);f.updateActivity=update;update()
+}
 function edit(i,choice){
 let list=state.days[day],s=list[i]||{t:0,d:60,n:'',p:1,k:'pin',note:''},other=list.filter((_,idx)=>idx!==i),fixed=isPickup(s)
 const oldLeg=plans[day][i],start=oldLeg?plannedTime(oldLeg):[780,660,720,600][day]
 const finish=oldLeg?(s.manualTime?start+(s.tripSpan??s.d):oldLeg.end):start+60
 let positions=Array.from({length:other.length+1},(_,j)=>j).filter(j=>j<other.length||!isEnd(other.at(-1)))
-show(i===-1?'Add stop':'Edit stop',`<div class=destinationEditor><strong>Destination</strong>
+show(i===-1?'Add stop':'Edit stop',`${activityFields(s)}<div class=destinationEditor><strong>Destination</strong>
 ${mapBox(s.p,i,true)}
 <label>Saved places<select name=p id=dest required onchange="customFields();refreshPicker()"><option value="" disabled ${i===-1?'selected':''}>Search above or choose a stop</option>${places.map((p,j)=>`<option value="${j}" ${i>=0&&s.p===j?'selected':''}>${esc(p[0])}</option>`).join('')}<option value="-1">Custom destination…</option></select></label>
 <div id=custom hidden><div class=row><label>Place name<input name=place maxlength=80></label><label>Area<input name=area maxlength=50></label></div><div class=row><label>Latitude<input type=number name=lat step=any min=1 max=7></label><label>Longitude<input type=number name=lng step=any min=99 max=105></label></div><label>Parking notes<input name=park></label></div></div>
-<label>Activity<input name=n maxlength=80 value="${esc(s.n)}" placeholder="Use destination name" ${fixed||isEnd(s)?'readonly':''}></label>
 ${isEnd(s)?returnFields(s,i):!fixed?`<div class="row timePair"><label>Start<input type=time name=t required value="${inputClock(start)}"></label><label>End<input type=time name=finish required value="${inputClock(finish)}"></label></div>${day<3?`<label class=nextMorning><input type=checkbox name=tomorrow ${start>=1440?'checked':''}> Start after midnight on ${6+day} Jan</label>`:''}<small id=timeHint></small>`:`<p>${s.t?time(s.t)+' · Fixed time':'Automatic return time'}</p>`}
 <label>Notes<input name=note value="${esc(s.note)}"></label>${i>=0?`<button type=button class="red outline full" onclick="removeStop(${i})">${I('trash')} Delete stop</button>`:''}`,v=>{
 let next={...s,note:v.note},timeChanged=modal.querySelector('form').dataset.timeChanged==='yes'
@@ -196,8 +226,10 @@ let p=+v.p
 if(p===-1){if(!v.place.trim()||!v.area.trim())return fail('Enter a name and area.')
 p=places.length;const meta=modal.querySelector('form').lookupChoice;places.push([v.place,v.area,+v.lat,+v.lng,v.park||'Check nearby parking in Maps.',...(meta?[meta]:[])])}
 next.p=p;next.n=v.n.trim()&&!(s.p!==p&&v.n===s.n&&s.n===places[s.p][0])?v.n.trim():places[p][0]
-if(isEnd(s)&&s.n==='Back to '+places[s.p][0])next.n='Back to '+places[p][0]
-if(!s.lock&&p!==s.p&&places[p][0]!==places[s.p][0]){next.k=p===3?'moon':'pin'}
+if(v.n===s.n&&isEnd(s)&&s.n==='Back to '+places[s.p][0])next.n='Back to '+places[p][0]
+if(fixed||isEnd(s))next.eventType=fixed?'pickup':'return'
+next.iconChoice=Object.hasOwn(activityIcons,v.iconChoice)?v.iconChoice:'auto'
+next.k=next.iconChoice==='auto'?guessIcon(next.n,next.n===s.n&&!s.iconChoice?s.k:'pin'):next.iconChoice
 const target=positions.find(j=>other[j]&&!isEnd(other[j])&&other[j].t>next.t)
 const insert=i>=0?i:(target??positions.at(-1))
 let best=other.toSpliced(insert,0,next)
@@ -205,6 +237,7 @@ if(!accept(best)){if(+v.p===-1)places.pop();return false}
 if(+v.p===-1)state.extra.push(places[p])
 })
  customFields()
+ wireActivity(s)
  if(choice)fillPlace(choice)
  mountMap(modal.querySelector('.mapbox'))
  modal.querySelector('form button.full.solid').textContent=i<0?'Add stop':'Save changes'
@@ -273,7 +306,7 @@ function tripCard(s,mapPage){
  const hasEnd=finish>plannedTime(s)&&(!isEnd(s)||departureTime(s))
  const travel=s.m?(s.foot?'Walk':s.beforePickup?'Before pickup':s.kms+' km'+(s.routed?'':' est.'))+' · '+dur(s.m):''
  return `<article class="tripItem" data-index="${s.i}" data-move="${canMove}">
- <div class=when><div class=markers>${canMove?`<button type=button class=grip title="Drag to move or tap for options" aria-label="Move ${name}" aria-expanded=false>${gripIcon}</button>`:''}<span class=stepNo>${s.i+1}</span></div>
+ <div class=when><div class=markers>${canMove?`<button type=button class=grip title="Drag to move or tap for options" aria-label="Move ${name}" aria-expanded=false>${gripIcon}</button>`:''}<span class=stepNo style="background:${pinColor(s.i)}">${s.i+1}</span></div>
  <time aria-label="Start ${stopTime(s)}">${stopTime(s)}</time>${isEnd(s)&&departureTime(s)?'<small>Depart</small>':''}${hasEnd?`<div class=stem></div><time class=endTime aria-label="End ${mapClock(finish)}">${mapClock(finish)}</time>`:''}</div>
  <div class=cardBody><div class=cardIntro><div class=stopText><strong><i class="badge ${s.k}">${I(s.k)}</i><span>${mapPage?spot:name}</span></strong>${spot!==name?`<p>${mapPage?name:spot}</p>`:''}</div>${editBtn(s)}</div>
  ${travel?`<small class=journey>${I(s.foot?'pin':'car')}${travel}</small>`:''}

@@ -1,3 +1,10 @@
+const pinColors=['#476b39','#ad4266','#365d97','#905425','#76509b','#007973','#ac3b30','#64562c','#9b428d','#286e87','#684034','#536194']
+function pinColor(i){return pinColors[i]||'hsl('+Math.round(i*137.508%360)+',58%,34%)'}
+const mapTheme=()=>localStorage.getItem('falMapStyle')||'soft'
+function streetPaint(){
+ if(satellite||mapTheme()==='classic')return {}
+ return mapTheme()==='mono'?{'raster-saturation':-1,'raster-contrast':-.12}:{'raster-saturation':-.38,'raster-hue-rotate':-16,'raster-contrast':-.09,'raster-brightness-min':.06}
+}
 // TomTom provides map tiles and routing; TomTom and Geoapify provide independent search results.
 let satellite=localStorage.getItem('klLayer')==='hybrid'
 const keyName='kl-tomtom-browser-key', usageKey='kl-tomtom-usage-v1', geoKey='kl-geoapify-browser-key', geoUsageKey='kl-geoapify-usage-v1', geoLimit=2700
@@ -38,8 +45,9 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(localStorage.getItem(keyName)||localStorage.getItem(geoKey))}
-function keySettings(){return `<details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="Paste your Geoapify API key"></label>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys are stored in this browser only; counters are local safeguards.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Soft pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="Paste your Geoapify API key"></label>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys are stored in this browser only; counters are local safeguards.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 function storeKey(v){
+ if(v.streetStyle)localStorage.setItem('falMapStyle',v.streetStyle)
  localStorage.setItem('klManualV2',v.manual?'1':'0')
  let changed=false
  for(const [key,value,clear] of [[keyName,v.mapsKey,v.clearKey],[geoKey,v.geoKey,v.clearGeoKey]]){
@@ -61,7 +69,7 @@ function tileStyle(){
  const key=encodeURIComponent(localStorage.getItem(keyName)||'')
  const base='https://api.tomtom.com/maps/orbis/display/'
  const tiles=satellite?base+'satellite/tile/{z}/{x}/{y}?apiVersion=2&key='+key:base+'raster/tile/{z}/{x}/{y}?apiVersion=2&style=street-light&tileSize=256&key='+key
- return {version:8,sources:{basemap:{type:'raster',tiles:[tiles],tileSize:256,maxzoom:satellite?19:22,attribution:'© <a href="https://www.tomtom.com/" target="_blank" rel="noopener">TomTom</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'+(satellite?' · Vantor':'')}},layers:[{id:'basemap',type:'raster',source:'basemap'}]}
+ return {version:8,sources:{basemap:{type:'raster',tiles:[tiles],tileSize:256,maxzoom:satellite?19:22,attribution:'© <a href="https://www.tomtom.com/" target="_blank" rel="noopener">TomTom</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'+(satellite?' · Vantor':'')}},layers:[{id:'basemap',type:'raster',source:'basemap',paint:streetPaint()}]}
 }
 async function createMap(container,center,zoom=14){
  const maplibre=await loadMapLibre()
@@ -144,6 +152,7 @@ function fillPlace(c){
  f.p.form.lookupChoice=c.lookup?{until:Date.now()+29*86400000}:null
  if(c.id!==undefined){f.p.value=c.id;customFields()}
  else{f.p.value=-1;customFields();f.place.value=c.name;f.place.placeholder='';f.area.value=c.area||'Kuala Lumpur';f.lat.value=c.lat.toFixed(6);f.lng.value=c.lng.toFixed(6);f.park.value=c.park||''}
+ f.p.form.updateActivity?.()
 }
 async function mountMap(box){
 if(box.loaded)return
@@ -384,7 +393,7 @@ if(score<best){best=score;position={l,t,r,b}}
 }
 return position
 }
-function speechTail(rect,x,y,selected){
+function speechTail(rect,x,y,selected,ink){
  const {l,r,t,b}=rect
  const horizontal=Math.max(l-x,x-r)>Math.max(t-y,y-b)
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
@@ -394,7 +403,7 @@ function speechTail(rect,x,y,selected){
  const k=Math.min(1,21/len)
  const tx=ax+(x-ax)*k,ty=ay+(y-ay)*k
  const u=horizontal?0:7,v=horizontal?7:0
- const ink='#355529',paper=selected?'#4d3324':'#fff'
+ const paper=selected?ink:'#fff'
  const line=k<1?'<path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="white" stroke-width="4"/><path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="'+ink+'" stroke-width="2"/>':''
  const path='M'+(ax-u)+' '+(ay-v)+' L'+tx+' '+ty+' Q'+(ax+u*.2)+' '+(ay+v*.2)+' '+(ax+u)+' '+(ay+v)
  return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>'
@@ -418,7 +427,7 @@ layer.innerHTML='<svg></svg>'
 const leaders=layer.querySelector('svg')
 for(const pin of pins){
 let div=document.createElement('div');div.className='daypin';div.style.display='none'
-div.innerHTML=timeButton(pin.stop)
+div.style.setProperty('--pin',pinColor(pin.stop.i));div.innerHTML=timeButton(pin.stop)
 layer.append(div);pin.div=div
 }
 function layout(){
@@ -438,7 +447,7 @@ for(const {x,y,width,height,div} of seen){
 const pos=labelPosition(w,h,x,y,width,height,occupied,seen)
 div.style.left=pos.l+'px';div.style.top=pos.t+'px'
 occupied.push(pos)
-lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null)
+lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'))
 
 }
 leaders.innerHTML=lines
