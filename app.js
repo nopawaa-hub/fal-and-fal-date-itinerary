@@ -44,7 +44,7 @@ const seed=[
 [[540,0,90,'Breakfast nearby','food','Walk from your stay.',1],[660,10,25,'Refuel & prepare car','fuel'],[720,0,0,'Rental car return','car','Return the Bezza by noon. Take final photos.',1]]]
 const initial={days:seed.map(a=>a.map(([t,p,d,n,k,note='',lock=0])=>({t,p,d,n,k,note,lock}))),extra:[],eff:15,actual:['','','']}
 const shared=location.hash.startsWith('#trip='), publicTrip='https://nopawaa-hub.github.io/fal-and-fal-date-itinerary/'
-let tripKey, ticket, revision=0, dirty=false, syncing=false, conflict=false, sharedKeys={}, changeNo=0
+let tripKey, ticket, revision=0, dirty=false, syncing=false, syncConflict=false, sharedKeys={}, changeNo=0
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
 async function unlock(secret){
  if(!/^[a-f0-9]{64}$/.test(secret))throw Error('Invalid link')
@@ -107,13 +107,13 @@ function installTrip(data){
  state=next;sharedKeys=data.keys||{};places.length=15;places.push(...state.extra);expirePlaceCoordinates();clearUndo();render()
 }
 async function syncTrip(){
- if(!shared||syncing||conflict||!tripKey)return
+ if(!shared||syncing||syncConflict||!tripKey)return
  syncing=true
  const writing=dirty,version=changeNo
  try{
   const result=await rpc(revision,writing?await seal({state,keys:sharedKeys}):null)
-  if(result.conflict){conflict=true;syncStatus('Another edit arrived. Choose which version to keep.');$('resolveSync').hidden=false;return}
-  if(result.missing){conflict=true;syncStatus('Trip not found. Check the full link.');return}
+  if(result.conflict){syncConflict=true;syncStatus('Another edit arrived. Choose which version to keep.');$('resolveSync').hidden=false;return}
+  if(result.missing){syncConflict=true;syncStatus('Trip not found. Check the full link.');return}
   if(!result.rev)throw Error()
   if(writing){revision=result.rev;if(version===changeNo)dirty=false}
   else if(result.body){
@@ -132,7 +132,7 @@ async function resolveTrip(local){
   const current=await rpc(0)
   if(!current.body)throw Error()
   if(!local){installTrip(await unseal(current.body));dirty=false}
-  revision=current.rev;conflict=false;$('resolveSync').hidden=true;void syncTrip()
+  revision=current.rev;syncConflict=false;$('resolveSync').hidden=true;void syncTrip()
  }catch{syncStatus('Could not resolve. Try again when connected.')}
 }
 async function openShared(){
