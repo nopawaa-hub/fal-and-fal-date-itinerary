@@ -154,14 +154,101 @@ async function styledMap(){
  return style
 }
 // Screen-space distances keep the flow speed consistent across zoom levels.
-function routeFlow(map,features){
+// Sample in screen pixels so separate lanes remain legible at every zoom.
+function routeLanes(raw){
+ const grid=new Map(),samples=[],key=(x,y)=>x*100000+y
+ for(const s of raw){
+  const len=s.end-s.start,n=Math.max(1,Math.ceil(len/4))
+  for(let i=0;i<n;i++){
+   const d=len*i/n,x=s.x+d*s.u,y=s.y+d*s.v
+   const p={x,y,u:s.u,v:s.v,id:s.id,ink:s.ink,gx:Math.floor(x/9),gy:Math.floor(y/9),d:s.start+d,length:len/n}
+   samples.push(p)
+   const k=key(p.gx,p.gy)
+   if(!grid.has(k))grid.set(k,[])
+   grid.get(k).push(p)
+  }
+ }
+ for(const p of samples){
+  const near=new Map([[p.id,p]])
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+   const cell=grid.get(key(p.gx+i,p.gy+j))
+   if(!cell)continue
+   for(const q of cell){
+    if(near.has(q.id)||Math.abs(q.u*p.u+q.v*p.v)<.78)continue
+    if((q.x-p.x)**2+(q.y-p.y)**2<81)near.set(q.id,q)
+   }
+  }
+  const lanes=[...near.keys()].sort((a,b)=>a-b),axis=near.get(lanes[0])
+  const rank=lanes.indexOf(p.id),offset=(rank-(lanes.length-1)/2)*9
+  // Centre parallel carriageways before separating them so opposing offsets cannot cancel.
+  let centre=0
+  for(const q of near.values())centre+=((q.y-p.y)*axis.u-(q.x-p.x)*axis.v)/near.size
+  p.dx=-axis.v*(offset+centre);p.dy=axis.u*(offset+centre)
+  p.z=lanes.length>1?4+(axis.u>0?lanes.length-1-rank:rank)*7:0
+ }
+ return samples.map((p,i)=>{
+  let dx=0,dy=0,z=0,w=0
+  for(let j=Math.max(0,i-3);j<=Math.min(samples.length-1,i+3);j++){
+   const q=samples[j]
+   if(q.id!==p.id||Math.abs(q.d-p.d)>14)continue
+   const a=4-Math.abs(i-j)
+   dx+=a*q.dx;dy+=a*q.dy;z+=a*q.z;w+=a
+  }
+  return {...p,x:p.x+dx/w,y:p.y+dy/w,z:z/w}
+ })
+}
+// Three.js projects raised lane edges into the same viewport as MapLibre.
+// Draw the ribbons on canvas to avoid a second mobile WebGL context.
+function projectLanes(samples,T,pitch,w,h){
+ let camera,point
+ if(T&&pitch){
+  const angle=pitch*Math.PI/180
+  camera=new T.OrthographicCamera(0,w,h/Math.cos(angle),0,1,4000)
+  camera.rotation.x=angle
+  camera.position.set(0,-1500*Math.sin(angle),1500*Math.cos(angle))
+  camera.updateMatrixWorld()
+  point=new T.Vector3()
+  for(const p of samples){
+   point.set(p.x,(h-p.y)/Math.cos(angle),p.z).project(camera)
+   p.y=h*(1-point.y)/2
+  }
+ }
+ const out=[]
+ for(let i=0;i<samples.length;i++){
+  const p=samples[i],next=samples[i+1]
+  const connected=next&&next.id===p.id&&Math.abs(next.d-p.d-p.length)<.01
+  const dx=connected?next.x-p.x:p.u*p.length,dy=connected?next.y-p.y:p.v*p.length
+  const length=Math.hypot(dx,dy)
+  if(length<.001)continue
+  out.push({x:p.x,y:p.y,u:dx/p.length,v:dy/p.length,start:p.d,end:p.d+p.length,ink:p.ink,angle:Math.atan2(dy,dx),depth:p.z})
+ }
+ return out
+}
+function routeFlow(map,features,button){
+ let three=null,removed=false,raised=false
  if(!features.length)return
- const host=map.getCanvasContainer(),overlay=document.createElement('canvas')
+ const host=map.getContainer(),overlay=document.createElement('canvas')
  const ctx=overlay.getContext('2d')
  if(!ctx)return
  overlay.setAttribute('aria-hidden','true')
- overlay.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
- host.append(overlay)
+ overlay.style.cssText='position:absolute;z-index:1;inset:0;width:100%;height:100%;pointer-events:none'
+ host.insertBefore(overlay,host.querySelector('.maplibregl-control-container'))
+ const base=document.createElement('canvas'),brush=base.getContext('2d')
+ if(!brush){overlay.remove();return}
+ button.hidden=false
+ button.onclick=async()=>{
+  button.disabled=true
+  try{
+   if(!three)three=await import('https://unpkg.com/three@0.170.0/build/three.module.js')
+   if(removed)return
+   raised=!raised
+   button.setAttribute('aria-pressed',String(raised))
+   button.textContent=raised?'2D':'3D'
+   map.easeTo({pitch:raised?44:0,duration:reduceMotion()?0:550})
+   projectFlow()
+  }catch{button.textContent='Retry 3D'}
+  finally{button.disabled=false}
+ }
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
  let frame=0,visible=true,elapsed=0,last=0,segments=[],width,height
  function projectFlow(){
@@ -170,10 +257,12 @@ function routeFlow(map,features){
   if(overlay.width!==Math.round(width*ratio)||overlay.height!==Math.round(height*ratio)){
    overlay.width=Math.round(width*ratio);overlay.height=Math.round(height*ratio)
    ctx.setTransform(ratio,0,0,ratio,0,0)
+   base.width=overlay.width;base.height=overlay.height
+   brush.setTransform(ratio,0,0,ratio,0,0)
   }
   segments=[]
   let distance=0
-  for(const feature of features){
+  for(const [id,feature] of features.entries()){
    let prev
    for(const coord of feature.geometry.coordinates){
     const point=map.project(coord)
@@ -187,17 +276,31 @@ function routeFlow(map,features){
        const a=(-12-v)/d,b=(max+12-v)/d
        lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
       }
-      if(hi>lo)segments.push({x:prev.x+lo*dx,y:prev.y+lo*dy,u:dx/len,v:dy/len,start:distance+lo*len,end:distance+hi*len,ink:feature.properties.ink})
+      if(hi>lo)segments.push({id,x:prev.x+lo*dx,y:prev.y+lo*dy,u:dx/len,v:dy/len,start:distance+lo*len,end:distance+hi*len,ink:feature.properties.ink})
       distance+=len
      }
     }
     prev=point
    }
   }
+  if(!width||!height)return
+  segments=projectLanes(routeLanes(segments),three,map.getPitch(),width,height)
+  brush.clearRect(0,0,width,height)
+  brush.lineCap='round';brush.lineJoin='round'
+  for(const pass of (raised?[0,1,2]:[1,2])){
+   for(const s of segments){
+    const shift=pass===0?Math.min(5,s.depth):0
+    const len=s.end-s.start
+    brush.lineWidth=pass===2?6:8
+    brush.strokeStyle=pass===0?'#392332':pass===1?'#fff8fb':s.ink
+    brush.beginPath();brush.moveTo(s.x,s.y+shift);brush.lineTo(s.x+s.u*len,s.y+s.v*len+shift);brush.stroke()
+   }
+  }
   paint()
  }
  function paint(){
   ctx.clearRect(0,0,width,height)
+  ctx.drawImage(base,0,0,width,height)
   const wave=elapsed*36,arrow=elapsed*30
   ctx.lineCap='round';ctx.lineJoin='round'
   for(const {x,y,u,v,start,end} of segments){
@@ -205,19 +308,20 @@ function routeFlow(map,features){
    ctx.strokeStyle='#fff'
    for(let d=start;d<end;d+=3){
     const pulse=(1+Math.cos((d-wave)*Math.PI/66))/2
-    ctx.globalAlpha=.25*pulse*pulse*pulse
+    ctx.globalAlpha=.32*pulse*pulse*pulse
     if(ctx.globalAlpha<.012)continue
     const a=d-start,b=Math.min(d+3,end)-start
     ctx.beginPath();ctx.moveTo(x+a*u,y+a*v);ctx.lineTo(x+b*u,y+b*v);ctx.stroke()
    }
   }
   ctx.globalAlpha=1
-  for(const {x,y,u,v,start,end,ink} of segments){
+  for(const {x,y,u,v,start,end,ink,angle} of segments){
    for(let d=arrow+32+72*Math.ceil((start-arrow-32)/72);d<end;d+=72){
     const cx=x+(d-start)*u,cy=y+(d-start)*v
-    ctx.beginPath();ctx.moveTo(cx-3*u+4*v,cy-3*v-4*u);ctx.lineTo(cx+2*u,cy+2*v);ctx.lineTo(cx-3*u-4*v,cy-3*v+4*u)
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(angle)
+    ctx.beginPath();ctx.moveTo(-3,-4);ctx.lineTo(2,0);ctx.lineTo(-3,4)
     ctx.strokeStyle=ink;ctx.lineWidth=4;ctx.stroke()
-    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.restore()
    }
   }
  }
@@ -228,7 +332,7 @@ function routeFlow(map,features){
  }
  function refresh(){
   cancelAnimationFrame(frame);last=0
-  if(!visible||document.hidden)return
+  if(removed||!visible||document.hidden)return
   projectFlow()
   if(!motion.matches&&!document.body.classList.contains('still'))frame=requestAnimationFrame(tick)
  }
@@ -243,7 +347,7 @@ function routeFlow(map,features){
   cancelAnimationFrame(frame);observer.disconnect();prefs.disconnect()
   motion.removeEventListener('change',refresh)
   document.removeEventListener('visibilitychange',refresh)
-  overlay.remove()
+  removed=true;overlay.remove()
  })
  refresh()
 }
@@ -471,7 +575,7 @@ function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
 let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
-return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
+return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button type=button hidden class=depthToggle aria-pressed=false>3D</button><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
 buildDayMap(box);box.selectStop(i)
@@ -614,7 +718,13 @@ for(const sec of driveSections(a)){
  for(const [id,loc] of [[sec.ids[index],l.start],[sec.ids[index+1],l.end]])if((id<15||!hasCoords(id))&&loc&&!anchors.has(id))anchors.set(id,{lat:loc.latitude,lng:loc.longitude})
  })
 }
-const pins=a.map(stop=>({stop,pt:anchors.get(stop.p)||routePoint(stop.p)})).filter(({pt})=>Number.isFinite(pt.lat)&&Number.isFinite(pt.lng))
+const allPins=a.map(stop=>({stop,pt:anchors.get(stop.p)||routePoint(stop.p)})).filter(({pt})=>Number.isFinite(pt.lat)&&Number.isFinite(pt.lng))
+const pins=[]
+for(const pin of allPins){
+ const group=pins.find(g=>g.stop.p===pin.stop.p||Math.hypot(g.pt.lat-pin.pt.lat,g.pt.lng-pin.pt.lng)<.00005)
+ if(group)group.stops.push(pin.stop)
+ else pins.push({...pin,stops:[pin.stop]})
+}
 const points=[...new Map(pins.map(({pt})=>[pt.lat+','+pt.lng,pt])).values()]
 if(a[0].p!==a[0].from&&hasCoords(a[0].from))points.push(routePoint(a[0].from))
 if(!points.length)points.push({lat:3.139,lng:101.687})
@@ -622,13 +732,14 @@ layer.innerHTML='<svg></svg>'
 const leaders=layer.querySelector('svg')
 for(const pin of pins){
 let div=document.createElement('div');div.className='daypin';div.style.display='none'
-div.style.setProperty('--pin',pinColor(pin.stop.i));div.innerHTML=timeButton(pin.stop)
+div.style.setProperty('--pin',pinColor(pin.stop.i));div.innerHTML=pin.stops.map(timeButton).join('')
+for(const b of div.children)b.style.setProperty('--pin',pinColor(+b.dataset.stop))
 layer.append(div);pin.div=div
 }
 function layout(){
 if(!viewer||!project||!surface.clientWidth)return
 const w=surface.clientWidth,h=surface.clientHeight
-let occupied=[{l:w-54,r:w,t:h-175,b:h}],lines=''
+let occupied=[{l:w-54,r:w,t:0,b:94}],lines=''
 if(!card.hidden)occupied.push({l:card.offsetLeft,r:card.offsetLeft+card.offsetWidth,t:card.offsetTop,b:card.offsetTop+card.offsetHeight})
 const seen=[]
 for(const {pt,div} of pins){
@@ -696,16 +807,9 @@ async function start(){
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
- function drawRoutes(){
- if(!map.isStyleLoaded()||map.getSource('day-route'))return
- map.addSource('day-route',{type:'geojson',tolerance:0,data:{type:'FeatureCollection',features}})
- map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff7fa','line-width':9}})
- map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','ink'],'line-width':6.5}})
-
- }
- map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
+ map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
- routeFlow(map,features)
+ routeFlow(map,features,get('.depthToggle'))
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
  msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
