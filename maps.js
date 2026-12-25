@@ -1,7 +1,7 @@
 function mapKey(k){return localStorage.getItem(k)||(typeof sharedKeys==='object'?sharedKeys[k]:null)}
 const pinColors=['#476b39','#ad4266','#365d97','#905425','#76509b','#007973','#ac3b30','#64562c','#9b428d','#286e87','#684034','#536194']
 function pinColor(i){return pinColors[i]||'hsl('+Math.round(i*137.508%360)+',58%,34%)'}
-const mapTheme=()=>localStorage.getItem('falMapStyle')||'soft'
+const mapTheme=()=>localStorage.getItem('falMapStyle')||'night'
 function streetPaint(){
  if(satellite||mapTheme()==='classic')return {}
  return mapTheme()==='mono'?{'raster-saturation':-1,'raster-contrast':-.12}:{'raster-saturation':-.38,'raster-hue-rotate':-16,'raster-contrast':-.09,'raster-brightness-min':.06}
@@ -47,7 +47,7 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(mapKey(keyName)||mapKey(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['night','Midnight'],['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 const keyFields=[[keyName,'mapsKey','clearKey'],[geoKey,'geoKey','clearGeoKey']]
 function writeKey(key,value){
  if(value)localStorage.setItem(key,value)
@@ -103,7 +103,7 @@ function tileStyle(){
  const tiles=satellite?base+'satellite/tile/{z}/{x}/{y}?apiVersion=2&key='+key:base+'raster/tile/{z}/{x}/{y}?apiVersion=2&style=street-light&tileSize=256&key='+key
  return {version:8,sources:{basemap:{type:'raster',tiles:[tiles],tileSize:256,maxzoom:satellite?19:22,attribution:'© <a href="https://www.tomtom.com/" target="_blank" rel="noopener">TomTom</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'+(satellite?' · Vantor':'')}},layers:[{id:'basemap',type:'raster',source:'basemap',paint:streetPaint()}]}
 }
-let pastelStyle
+
 function tintStyle(style){
  if(!style.layers?.length||!Object.values(style.sources||{}).some(src=>src.type==='vector'))throw Error('No vector layers')
  for(const l of style.layers){
@@ -118,11 +118,48 @@ function tintStyle(style){
  }
  return style
 }
+const streetStyles=new Map()
 async function styledMap(){
- if(satellite||mapTheme()!=='soft')return tileStyle()
- if(!pastelStyle)pastelStyle=fetch('https://api.tomtom.com/maps/orbis/assets/styles/0.*/style?apiVersion=1&map=basic_street-light&key='+encodeURIComponent(mapKey(keyName)),{signal:AbortSignal.timeout(6000),cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Style unavailable');return tintStyle(await r.json())}).catch(()=>null)
- const style=await pastelStyle
- return !satellite&&mapTheme()==='soft'&&style?structuredClone(style):tileStyle()
+ const hybrid=satellite,theme=mapTheme(),dark=hybrid||theme==='night'
+ if(!hybrid&&theme==='mono')return tileStyle()
+ const key=mapKey(keyName),name='basic_street-'+(dark?'dark':'light'),id=name+key
+ if(!streetStyles.has(id))streetStyles.set(id,fetch('https://api.tomtom.com/maps/orbis/assets/styles/0.*/style?apiVersion=1&map='+name+'&key='+encodeURIComponent(key),{signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).catch(()=>{streetStyles.delete(id);return null}))
+ const style=structuredClone(await streetStyles.get(id))
+ if(!style?.layers?.length||!Object.values(style.sources||{}).some(s=>s.type==='vector'))return tileStyle()
+ if(!dark&&theme==='soft')tintStyle(style)
+ const road=/road|street|motorway|highway|transportation|carriageway|trunk|primary|secondary|local route/
+ const label=l=>(l.id+' '+l['source-layer']).toLowerCase()
+ if(hybrid){
+  const base=tileStyle()
+  style.sources.falPhoto=base.sources.basemap
+  style.layers=[{...base.layers[0],id:'fal-photo',source:'falPhoto'},...style.layers.filter(l=>l.type==='symbol'||l.type==='line'&&road.test(label(l)))]
+ }
+ for(const l of style.layers){
+  const id=label(l),p=l.paint??={}
+  if(l.type==='background'&&dark)p['background-color']='#19283e'
+  if(l.type==='line'&&dark&&road.test(id)){
+   const outline=/case|casing|outline|border/.test(id)
+   p['line-color']=outline?'#122136':/motorway|highway|trunk|primary/.test(id)?'#67c8bc':hybrid?'#ced6db':'#556d88'
+   if(hybrid)p['line-opacity']=outline?.9:.68
+  }
+  if(l.type!=='symbol')continue
+  const poi=/poi|point.of.interest|amenity|shop|hotel|restaurant|station|transit|attraction/.test(id)
+  if(poi&&l.layout?.['icon-image']){
+   if(l.minzoom>11)l.minzoom=Math.max(11,l.minzoom-1.5)
+   l.layout['icon-padding']=1
+   if(l.layout['text-field']){l.layout['text-optional']=true;l.layout['icon-optional']=true}
+  }
+  if(dark&&l.layout?.['text-field']&&!/shield/.test(id))Object.assign(p,{'text-color':poi?'#ffe0ee':'#f9fbff','text-halo-color':'#101e30','text-halo-width':1.5})
+ }
+ return style
+}
+function routeArrow(map){
+ if(map.hasImage('fal-forward'))return
+ const c=document.createElement('canvas');c.width=24;c.height=24
+ const ctx=c.getContext('2d')
+ ctx.strokeStyle='white';ctx.lineWidth=4;ctx.lineJoin=ctx.lineCap='round'
+ ctx.beginPath();ctx.moveTo(7,4);ctx.lineTo(16,12);ctx.lineTo(7,20);ctx.stroke()
+ map.addImage('fal-forward',ctx.getImageData(0,0,24,24),{pixelRatio:2})
 }
 async function createMap(container,center,zoom=14){
  const [maplibre,style]=await Promise.all([loadMapLibre(),styledMap()])
@@ -137,7 +174,7 @@ async function createMap(container,center,zoom=14){
  let vector=Object.values(style.sources).some(src=>src.type==='vector')
  let revision=0
  container.swapLayer=async()=>{const id=++revision,updated=await styledMap();if(id!==revision||!container.isConnected)return;vector=Object.values(updated.sources).some(src=>src.type==='vector');map.setStyle(updated,{diff:false})}
- map.on('error',e=>{if(vector&&container.isConnected&&e.sourceId!=='day-route'){vector=false;pastelStyle=Promise.resolve(null);map.setStyle(tileStyle(),{diff:false})}})
+ map.on('error',e=>{if(vector&&container.isConnected&&e.sourceId&&map.getSource(e.sourceId)?.type==='vector'&&[401,403].includes(e.error?.status)){vector=false;map.setStyle(tileStyle(),{diff:false})}})
  map.addControl(new maplibre.NavigationControl({showCompass:false}),'top-right')
  return {map,maplibre}
 }
@@ -194,7 +231,7 @@ async function pickerMap(view,center,select,status){
  marker.on('dragend',()=>select(point(marker.getLngLat())))
  map.on('click',e=>select(point(e.lngLat)))
 
- map.on('error',e=>{if(view.isConnected)status.textContent=providerFailures.Tiles||'Map tiles unavailable. Check the TomTom key or connection. Search still works.'})
+ map.on('error',e=>{if(e.sourceId&&view.isConnected)status.textContent=providerFailures.Tiles||'Map tiles unavailable. Check the TomTom key or connection. Search still works.'})
  const dialog=view.closest('dialog');let cleaned=false;const release=()=>{if(cleaned)return;cleaned=true;observer.disconnect();dialog?.removeEventListener('close',release);map.remove()};const observer=new MutationObserver(()=>{if(!view.isConnected)release()});dialog?.addEventListener('close',release,{once:true})
  observer.observe(document.body,{subtree:true,childList:true})
  return {pin(pt){if(Number.isFinite(pt.lat)&&Number.isFinite(pt.lng)){marker.setLngLat([pt.lng,pt.lat]);map.easeTo({center:[pt.lng,pt.lat],duration:reduceMotion()?0:450})}},map}
@@ -258,6 +295,14 @@ function startEdit(index){day=+target;render();edit(index,selected)};pick.queryS
 if(pick.querySelector('.outline'))pick.querySelector('.outline').onclick=()=>startEdit(-1)
 }
 function results(items){hits.replaceChildren();hits.scrollTop=0;for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+' · '+esc(c.source||'Itinerary')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.lookup)){const credit=document.createElement('small');credit.innerHTML=(items.some(c=>c.source==='TomTom')?'Search data © TomTom':'')+(items.some(c=>c.source==='Geoapify')?' · <a href="https://www.geoapify.com/" target="_blank" rel="noopener" style="display:inline;padding:0;min-height:0;border:0;background:none;font-size:inherit">Powered by Geoapify</a> · © OpenStreetMap contributors':'');credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
+const chips=document.createElement('div')
+chips.className='placeChips'
+for(const [icon,term] of [['food','Food'],['coffee','Café'],['car','Parking'],['fuel','Petrol'],['bed','Hotels']]){
+ const chip=document.createElement('button');chip.type='button';chip.innerHTML=I(icon)+term
+ chip.onclick=()=>{input.value=term;input.oninput();search()}
+ chips.append(chip)
+}
+overlay.append(chips)
 let seq=0
 function local(q){return rankPlaces(places.map(([name,area,lat,lng],id)=>({name,area,lat,lng,id})).filter(c=>hasCoords(c.id)),q).slice(0,6)}
 function suggest(){
@@ -398,7 +443,7 @@ async function roadLine(sec){
 }
 function driveSections(a){return daySections(a).filter(sec=>sec.mode==='DRIVE')}
 function syncRoads(){
- const active=plans.flatMap(driveSections).concat(page===2?[]:daySections(plans[day]).filter(s=>s.mode==='WALK'))
+ const active=plans.flatMap(driveSections).concat(page!==0?[]:daySections(plans[day]).filter(s=>s.mode==='WALK'))
  displayedRoutes=new Set(active.map(routeBody))
  for(const k of roadResults.keys())if(!displayedRoutes.has(k))roadResults.delete(k)
  for(const k of roadErrors.keys())if(!displayedRoutes.has(k))roadErrors.delete(k)
@@ -559,11 +604,13 @@ async function start(){
  function drawRoutes(){
  if(!map.isStyleLoaded()||map.getSource('day-route'))return
  map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features}})
- map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':9}})
- map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['match',['get','mode'],'WALK','#ad557d','#365c32'],'line-width':5}})
+ map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#8d2457','line-width':12}})
+ map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['match',['get','mode'],'WALK','#fa88b9','#f53f91'],'line-width':8}})
+ routeArrow(map)
+ map.addLayer({id:'day-route-direction',source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
  }
  map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('resize',layout)
- map.on('error',()=>{if(!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
+ map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
  msg.textContent=features.length===sections.length?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'

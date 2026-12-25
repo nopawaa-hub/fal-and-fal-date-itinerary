@@ -430,3 +430,20 @@ body::before{content:'';position:fixed;inset:0 -32px -192px;z-index:-1;pointer-e
 .lightSettings .helpText{padding:9px 12px;background:#fff0f5;border-radius:12px;line-height:1.5}
 .lightSettings .helpText p{margin:4px 0}
 .lightSettings .sharing p,.lightSettings [data-status]{font-size:13px}
+.budgetGrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+.budgetTop{grid-column:1/-1;background:linear-gradient(110deg,#fffdf9,#f3f6e8)}
+.budgetTop>strong,.petrol strong{display:inline-block;color:#466835;font-size:1.4rem;margin:8px 0}
+.budgetTop small,.costStop small{display:block;font-weight:400}
+.costStop,.costLine{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:14px 0;border-top:1px solid var(--line);border-radius:0}
+.costStop span{overflow-wrap:anywhere}.costStop b{white-space:nowrap;background:#eef3e6;color:#476638;padding:7px;border-radius:12px}
+.costFields{display:grid;grid-template-columns:1fr 1fr;gap:8px}.costFields label{min-width:0;font-size:14px}
+.petrol{margin:14px 0;padding:16px;background:#fbf2ec;border-radius:16px}
+@media(max-width:700px){.budgetGrid{grid-template-columns:minmax(0,1fr)}}
+.placeChips{display:flex;gap:6px;overflow:auto;scrollbar-width:none;padding:6px 0}
+.pickerOverlay:has(.hits:not(:empty)) .placeChips{display:none}
+body .placeChips button,body .pickerFrame .layerTile:not([hidden]){background:#203149;color:white;box-shadow:0 2px 6px #061b3440;border:1px solid #ffffff40;border-radius:20px;font-size:13px}
+body .placeChips button{display:flex;flex:none;align-items:center;gap:5px;padding:5px 10px;min-height:34px}
+.placeChips svg{color:#ffc6df;width:16px;height:16px}
+body .placeChips button:hover{background:#ffd5e6;color:#492d27}
+.pickerFrame .maplibregl-ctrl-top-right{top:98px}
+body .mapbody .pickerFrame .mapview{height:clamp(325px,49dvh,480px)}
