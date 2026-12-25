@@ -189,14 +189,15 @@ let road=!foot&&car!==s.p?data[idx++]:null
 if(road){k=road.meters/1000;m=Math.ceil(road.seconds/60)}
 let driveSeconds=road?road.seconds:k?m*60:0
 if(walk&&!foot)m+=15
-const beforePickup=pickup>=0&&i<=pickup
-if(!j&&!beforePickup&&s.p!==car)end=Math.max(end,720);let start=Math.max(end,s.t||0),depart=start
+let beforePickup=pickup>=0&&i<=pickup
+let start=Math.max(end,s.t||0),depart=start
 if(s.p!==3&&!foot&&s.t)depart=Math.max(end,s.t-m)
 else if(foot&&s.t)depart=Math.max(end,s.t-m)
 if(j===3&&isEnd(s))depart=end
 let target=s.returnTarget
 if(isEnd(s)&&target!=null)depart=Math.max(end,target-(s.returnMode==='leave'?0:m))
 let arrival=isEnd(s)&&target!=null?depart+m:Math.max(s.t||0,depart+m),win=Math.min(2,Math.max(0,j-(depart<720?1:0))),from=car
+if(j===0&&depart<720)beforePickup=true
 if(!foot)car=s.p
 walk=foot;end=s.p===3&&s.tripSpan!=null?Math.max(arrival,depart+s.tripSpan):arrival+s.d
 return {...s,j,beforePickup,kms:beforePickup?0:k,routed:!!road,driveSeconds:beforePickup?0:driveSeconds,m,depart,arrival,end,win,from,foot,i}
@@ -270,7 +271,36 @@ function show(name,html,fn){
 modal.innerHTML=title(name,'<button class=icon aria-label="Close" onclick="dismissEditor()">'+I('x')+'</button>')+`<form>${html}<p id=err class=red role=alert></p><button class="solid full" style="margin-top:14px">Save changes</button></form>`
 modal.querySelector('form').onsubmit=e=>{e.preventDefault();if(fn(Object.fromEntries(new FormData(e.target)))!==false){dismissEditor();save()}}
 modal.showModal();modal.scrollTop=0}
-function settings(){show('Trip settings',`${sharePanel()}${keySettings()}<label>Bezza fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. ${shared?'Trip edits are shared.':'Changes stay on this browser.'}</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear all mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{if(!storeKey(v))return false;state.eff=+v.eff});bindKeySettings(modal.querySelector('form'))}
+function backgroundMotion(){
+ document.body.classList.toggle('still',localStorage.getItem('falStill')==='yes')
+}
+backgroundMotion()
+function lightSettings(form){
+ form.classList.add('lightSettings')
+ function help(anchor,nodes,title){
+  const row=document.createElement('div'),button=document.createElement('button'),info=document.createElement('div')
+  row.className='helpLine';button.type='button';button.className='helpDot';button.textContent='?'
+  button.setAttribute('aria-label','About '+title);button.setAttribute('aria-expanded','false')
+  info.className='helpText';info.hidden=true
+  anchor.before(row);row.append(anchor,button);row.after(info);info.append(...nodes)
+  button.onclick=()=>{info.hidden=!info.hidden;button.setAttribute('aria-expanded',String(!info.hidden))}
+ }
+ const fuel=form.elements.eff.closest('label')
+ help(fuel,[fuel.nextElementSibling,fuel.nextElementSibling.nextElementSibling],'fuel and rental times')
+ for(const details of form.querySelectorAll('details')){
+  const intro=details.querySelector('p'),links=intro.nextElementSibling,counter=details.lastElementChild
+  help(details.querySelector('label'),[intro,links,counter],details.hasAttribute('data-geo-settings')?'Geoapify':'TomTom')
+ }
+ const manual=form.elements.manual.closest('label'),note=manual.nextElementSibling
+ help(manual,[note,note.nextElementSibling],'search and key storage')
+ const share=form.querySelector('.sharing'),keys=form.elements.shareKeys
+ share.querySelector('p').textContent='Anyone with the link can edit.'
+ if(keys){
+  const warning=keys.closest('label').nextElementSibling
+  warning.hidden=true;keys.onchange=()=>warning.hidden=!keys.checked
+ }
+}
+function settings(){show('Trip settings',`${sharePanel()}${keySettings()}<label><input type=checkbox name=still style="width:auto" ${document.body.classList.contains("still")?"checked":""}> Pause background motion</label><label>Fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. ${shared?'Trip edits are shared.':'Changes stay on this browser.'}</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear all mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{if(!storeKey(v))return false;localStorage.setItem('falStill',v.still?'yes':'no');backgroundMotion();state.eff=+v.eff});const form=modal.querySelector('form');lightSettings(form);bindKeySettings(form)}
 function logKm(i){show('Rental day '+(i+1),`<label>Distance driven, noon ${5+i} to noon ${6+i} Jan (km)<input name=km type=number min=0 max=9999 step=0.001 value="${state.actual[i]}"></label><p>Enter the whole rental day’s distance. Subtract the starting odometer from the ending reading. Leave blank to use the plan.</p>`,v=>{state.actual[i]=v.km})}
 function returnFields(s,i){
 let leg=plans[day][i],value=s.returnTarget??forecastTime(leg)
@@ -310,7 +340,7 @@ show(i===-1?'Add stop':'Edit stop',`${activityFields(s)}<div class=destinationEd
 ${mapBox(s.p,i,true)}
 <input type=hidden name=p id=dest value="${i<0?'':s.p}"><input type=hidden name=place><input type=hidden name=lat><input type=hidden name=lng>
 <label>Specific place location<input name=inside maxlength=100 placeholder="e.g. Café, Level 2, Lot 215" value="${esc(s.inside||'')}"></label>
-<div id=custom hidden><div class=row><label>Area<input name=area maxlength=80></label><label>Parking notes<input name=park></label></div></div></div>
+<div id=custom hidden><div class=row><input type=hidden name=area><label>Parking notes<input name=park></label></div></div></div>
 ${isEnd(s)?returnFields(s,i):!fixed?`<div class="row timePair"><label>Start<input type=time name=t required value="${inputClock(start)}"></label><label>End<input type=time name=finish required value="${inputClock(finish)}"></label></div>${day<3?`<label class=nextMorning><input type=checkbox name=tomorrow ${start>=1440?'checked':''}> Start after midnight on ${6+day} Jan</label>`:''}<small id=timeHint></small>`:`<p>${s.t?time(s.t)+' · Fixed time':'Automatic return time'}</p>`}
 <label>Notes<input name=note value="${esc(s.note)}"></label>${i>=0?`<button type=button class="red outline full" onclick="removeStop(${i})">${I('trash')} Delete stop</button>`:''}`,v=>{
 if(!v.p||modal.querySelector('.mapbox').pendingSearch)return fail('Select a search result or tap the map first.')
@@ -330,8 +360,8 @@ if(!oldLeg||timeChanged||inputClock(start)!==v.t||inputClock(finish)!==v.finish|
 }
 }
 let p=+v.p
-if(p===-1){if(!v.place.trim()||!v.area.trim())return fail('Enter a name and area.')
-p=places.length;const meta=modal.querySelector('form').lookupChoice;places.push([v.place,v.area,+v.lat,+v.lng,v.park||'Check nearby parking in Maps.',...(meta?[meta]:[])])}
+if(p===-1){if(!v.place.trim())return fail('Select a destination.')
+p=places.length;const meta=modal.querySelector('form').lookupChoice;places.push([v.place,v.area||"Kuala Lumpur",+v.lat,+v.lng,v.park||'Check nearby parking in Maps.',...(meta?[meta]:[])])}
 next.p=p;next.n=v.n.trim()&&!(s.p!==p&&v.n===s.n&&s.n===places[s.p][0])?v.n.trim():places[p][0]
 if(v.n===s.n&&isEnd(s)&&s.n==='Back to '+places[s.p][0])next.n='Back to '+places[p][0]
 if(fixed||isEnd(s))next.eventType=fixed?'pickup':'return'
@@ -396,7 +426,7 @@ function guideStop(form){
  function advance(){
   if(step===0){
    if(!f.p.value||dest.querySelector('.mapbox').pendingSearch)return fail('Choose a search result or tap the map first.')
-   if(f.p.value==='-1'&&(!f.place.value.trim()||!f.area.value.trim()||!form.reportValidity()))return fail('Check the name, area and pin for this destination.')
+   if(f.p.value==='-1'&&(!f.place.value.trim()||!form.reportValidity()))return fail('Choose a destination on the map.')
   }
   if(step===2){const length=(parseClock(f.finish.value)-parseClock(f.t.value)+1440)%1440;if(!length||length>720)return fail('Choose an end within 12 hours of the start.')}
   if(step<3)showStep(step+1)
