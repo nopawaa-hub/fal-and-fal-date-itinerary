@@ -314,3 +314,25 @@ footer{color:#694252}
  .tabs button{min-height:50px;padding:5px 0;border-radius:12px}
  .tabs b{font-size:clamp(11px,3.4vw,14px)}
 }
+
+.clockField{width:100%;margin-top:5px;padding:0 8px;min-height:46px;font-size:15px;font-variant-numeric:tabular-nums;border:1px solid var(--rose-line);background:#fff7f9;color:var(--cocoa)}
+.nextMorning{display:flex;align-items:center;gap:7px;margin:4px 0;color:#735f51;font-size:13px}
+.nextMorning input{width:17px;margin:0}
+.timingAlert{font-size:13px;font-weight:600;color:#904056;padding:4px 0}
+dialog.wheelSheet{width:min(410px,96vw);padding:12px 20px 20px;border-radius:25px;overflow:auto}
+dialog.wheelSheet[open]{animation:wheelIn .27s ease-out}
+dialog.wheelSheet.leaving{animation:wheelIn .15s ease-in reverse forwards;pointer-events:none}
+@keyframes wheelIn{from{opacity:0;transform:translateY(38px)}to{opacity:1;transform:none}}
+.wheelSheet .handle{width:42px;height:4px;border-radius:4px;background:#e6cfd3;margin:0 auto 20px}
+.clockShortcuts,.clockActions{display:flex;gap:8px;margin-top:18px}
+.clockShortcuts button,.clockActions button{flex:1;padding:0 4px;min-height:44px}
+.clockShortcuts button{font-size:13px;background:#f9e6ed;color:#764051;border-radius:13px}
+.clockShortcuts button:hover{background:#f4d2df}
+.dials{position:relative;isolation:isolate;display:grid;align-items:center;grid-template-columns:1fr auto 1fr;overflow:hidden;margin-top:15px;background:#fcf6f1;border-radius:18px;font-size:28px;mask-image:linear-gradient(transparent,black 32% 68%,transparent)}
+.dials:before{content:'';position:absolute;inset:50% 6px auto;height:46px;transform:translateY(-50%);background:#eaf1e0;border-radius:12px;z-index:-1}
+.dials [role=spinbutton]{height:230px;position:relative;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:32px;line-height:46px;outline:none;font-variant-numeric:tabular-nums}
+.dials [role=spinbutton]:focus-visible{color:var(--green)}
+.dials [role=spinbutton]:active{cursor:grabbing}
+.dials span{position:absolute;inset:calc(50% - 23px) 0 auto;text-align:center;pointer-events:none}
+@media(max-width:600px){dialog.wheelSheet{margin:auto auto 0;width:100%;max-width:100%;border-radius:24px 24px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
+@media(max-height:490px){.dials [role=spinbutton]{height:138px}}

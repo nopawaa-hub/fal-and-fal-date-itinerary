@@ -183,15 +183,26 @@ return 'https://maps.google.com/maps?'+params
 }
 let numberedMode=true
 function mapClock(t){return time(t)+(t>=1440?' +1':'')}
-function stopTime(s){return mapClock(s.p===3?s.depart:s.arrival)}
+function departureTime(s){return isEnd(s)?s.returnMode==='leave':s.p===3}
+function forecastTime(s){return departureTime(s)?s.depart:s.arrival}
+function plannedTime(s){
+ if(isEnd(s))return s.returnTarget??s.arrival
+ return s.manualTime?s.t:forecastTime(s)
+}
+function stopTime(s){return mapClock(plannedTime(s))}
+function conflict(s){
+ const actual=forecastTime(s)
+ if(actual>plannedTime(s))return 'Earliest '+(departureTime(s)?'departure':'arrival')+' '+mapClock(actual)
+ return ''
+}
 function timeButton(s){
-const label='Stop '+(s.i+1)+', '+s.n+', '+(s.p===3?'depart ':'')+stopTime(s)
+const label='Stop '+(s.i+1)+', '+s.n+', '+(departureTime(s)?'depart ':'')+stopTime(s)
 return `<button type=button data-stop="${s.i}" title="${esc(label)}" aria-label="${esc(label)}" onclick="focusDayStop(${s.i})"><span>${s.i+1}</span><time>${stopTime(s)}</time></button>`
 }
 function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
-let start=a[0].m?a[0].depart:a[0].arrival,finish=a.at(-1).end
+let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
 return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=mapTimes hidden aria-label="Stop times">${a.map(timeButton).join('')}</div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading Google Maps…</p>${localStorage.getItem(keyName)?`<button class="outline full" onclick="numberedMode=!numberedMode;render()">${numberedMode?'Google directions':'Show timed pins'}</button>`:''}</section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
@@ -444,7 +455,7 @@ box.selectStop=i=>{
 }return}
  const s=a[i]
  card.hidden=false
- card.innerHTML=`<div class="row between"><strong class="row"><span class=stepNo>${i+1}</span>${stopTime(s)}</strong><div class=row>${editBtn(s)}<button class=icon aria-label="Close stop details">${I('x')}</button></div></div>${field('Location','<strong>'+esc(places[s.p][0])+'</strong>')}${field('Activity',esc(s.n))}`
+ card.innerHTML=`<div class="row between"><strong class="row"><span class=stepNo>${i+1}</span>${stopTime(s)}</strong><div class=row>${editBtn(s)}<button class=icon aria-label="Close stop details">${I('x')}</button></div></div>${field('Location','<strong>'+esc(places[s.p][0])+'</strong>')}${field('Activity',esc(s.n))}${departureTime(s)?'<small>Departure time</small>':''}${conflict(s)?'<p class=timingAlert>'+conflict(s)+'</p>':''}`
  card.querySelector('[aria-label="Close stop details"]').onclick=hideCard
  surface.style.setProperty('--cardSpace',card.offsetHeight+38+'px')
  if(!reduceMotion())card.animate([{opacity:0,transform:'translateY(14px) scale(.98)'},{opacity:1,transform:'none'}],{duration:300,easing:'cubic-bezier(.16,1,.3,1)'})

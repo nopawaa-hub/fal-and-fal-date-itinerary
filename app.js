@@ -143,35 +143,33 @@ modal.showModal();modal.scrollTop=0}
 function settings(){show('Trip settings',`${keySettings()}<label>Bezza fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. Changes stay on this browser.</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear all mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{state.eff=+v.eff;storeKey(v)})}
 function logKm(i){show('Rental day '+(i+1),`<label>Distance driven, noon ${5+i} to noon ${6+i} Jan (km)<input name=km type=number min=0 max=9999 step=0.001 value="${state.actual[i]}"></label><p>Enter the whole rental day’s distance. Subtract the starting odometer from the ending reading. Leave blank to use the plan.</p>`,v=>{state.actual[i]=v.km})}
 function returnFields(s,i){
-let leg=plans[day][i],value=s.returnTarget??leg.arrival
-return `<label>Return timing<select name=mode><option value=arrive ${s.returnMode!=='leave'?'selected':''}>Arrive at ${esc(places[s.p][0])}</option><option value=leave ${s.returnMode==='leave'?'selected':''}>Leave previous stop</option></select></label><div class=row><label>Time<input name=target type=time value="${String(Math.floor(value/60)%24).padStart(2,'0')}:${String(value%60).padStart(2,'0')}"></label><label>Date<select name=offset><option value=0>${5+day} Jan</option>${day<3?`<option value=1440 ${value>=1440?'selected':''}>${6+day} Jan</option>`:''}</select></label></div><p>${day===3?'The rental is due by noon on 8 Jan.':'For a return after midnight, choose the following date.'} Clear the time to restore automatic timing.</p><button type=button class=outline onclick="this.form.elements.target.value=''">Use automatic timing</button>`
+let leg=plans[day][i],value=s.returnTarget??forecastTime(leg)
+return `<label>Return timing<select name=mode><option value=arrive ${s.returnMode!=='leave'?'selected':''}>Arrive at ${esc(places[s.p][0])}</option><option value=leave ${s.returnMode==='leave'?'selected':''}>Leave previous stop</option></select></label><div class=row><label>Time<input name=target type=time value="${String(Math.floor(value/60)%24).padStart(2,'0')}:${String(value%60).padStart(2,'0')}"></label><label>Date<select name=offset><option value=0>${5+day} Jan</option>${day<3?`<option value=1440 ${value>=1440?'selected':''}>${6+day} Jan</option>`:''}</select></label></div><p>${day===3?'The rental is due by noon on 8 Jan.':'For a return after midnight, choose the following date.'} Clear the time to restore automatic timing.</p><button type=button class=outline onclick="clearReturn(this.form)">Use automatic timing</button>`
 }
 function edit(i,choice){
 let list=state.days[day],s=list[i]||{t:0,d:60,n:'',p:1,k:'pin',note:''},other=list.filter((_,idx)=>idx!==i),fixed=isPickup(s)
-const oldLeg=plans[day][i],start=oldLeg?(s.p===3?oldLeg.depart:oldLeg.arrival):[780,660,720,600][day],finish=oldLeg?oldLeg.end:start+60
+const oldLeg=plans[day][i],start=oldLeg?plannedTime(oldLeg):[780,660,720,600][day]
+const finish=oldLeg?(s.manualTime?start+(s.tripSpan??s.d):oldLeg.end):start+60
 let positions=Array.from({length:other.length+1},(_,j)=>j).filter(j=>j<other.length||!isEnd(other.at(-1)))
 show(i===-1?'Add stop':'Edit stop',`<div class=destinationEditor><strong>Destination</strong>
 ${mapBox(s.p,i,true)}
 <label>Saved places<select name=p id=dest required onchange="customFields();refreshPicker()"><option value="" disabled ${i===-1?'selected':''}>Search above or choose a stop</option>${places.map((p,j)=>`<option value="${j}" ${i>=0&&s.p===j?'selected':''}>${esc(p[0])}</option>`).join('')}<option value="-1">Custom destination…</option></select></label>
 <div id=custom hidden><div class=row><label>Place name<input name=place maxlength=80></label><label>Area<input name=area maxlength=50></label></div><div class=row><label>Latitude<input type=number name=lat step=any min=1 max=7></label><label>Longitude<input type=number name=lng step=any min=99 max=105></label></div><label>Parking notes<input name=park></label></div></div>
 <label>Activity<input name=n maxlength=80 value="${esc(s.n)}" placeholder="Use destination name" ${fixed||isEnd(s)?'readonly':''}></label>
-${isEnd(s)?returnFields(s,i):!fixed?`<div class="row timePair"><label>Start<input type=time name=t required value="${inputClock(start)}"></label><label>End<input type=time name=finish required value="${inputClock(finish)}"></label></div><small id=timeHint></small>`:`<p>${s.t?time(s.t)+' · Fixed time':'Automatic return time'}</p>`}
+${isEnd(s)?returnFields(s,i):!fixed?`<div class="row timePair"><label>Start<input type=time name=t required value="${inputClock(start)}"></label><label>End<input type=time name=finish required value="${inputClock(finish)}"></label></div>${day<3?`<label class=nextMorning><input type=checkbox name=tomorrow ${start>=1440?'checked':''}> Start after midnight on ${6+day} Jan</label>`:''}<small id=timeHint></small>`:`<p>${s.t?time(s.t)+' · Fixed time':'Automatic return time'}</p>`}
 <label>Notes<input name=note value="${esc(s.note)}"></label>${i>=0?`<button type=button class="red outline full" onclick="removeStop(${i})">${I('trash')} Delete stop</button>`:''}`,v=>{
-let next={...s,note:v.note}
+let next={...s,note:v.note},timeChanged=modal.querySelector('form').dataset.timeChanged==='yes'
 if(!fixed&&!isEnd(s))next.lock=0
 if(isEnd(s)){
 next.returnMode=v.mode
 next.returnTarget=v.target?Number(v.offset)+Number(v.target.slice(0,2))*60+Number(v.target.slice(3)):null
-if(s.returnTarget==null&&v.mode==='arrive'&&next.returnTarget===plans[day][i].arrival)next.returnTarget=null
-if(next.returnTarget!=null){
-let trial=plan(list.toSpliced(i,1,next),day)[i],actual=v.mode==='leave'?trial.depart:trial.arrival
-if(actual>next.returnTarget)return fail('Earliest possible '+(v.mode==='leave'?'departure':'arrival')+' is '+time(actual)+' on '+(5+day+Math.floor(actual/1440))+' Jan. Shorten the previous stop or choose a later time.')
-}
+if(s.returnTarget==null&&next.returnTarget===forecastTime(oldLeg)&&v.mode===(s.returnMode||'arrive')&&!timeChanged)next.returnTarget=null
 }else if(!fixed){
 const from=parseClock(v.t),to=parseClock(v.finish),length=(to-from+1440)%1440
 if(!length||length>720)return fail('Choose an end within 12 hours of the start. Earlier clock times count as the next day.')
-if(!oldLeg||inputClock(start)!==v.t||inputClock(finish)!==v.finish||s.p!==+v.p){
- next.t=from+(start>=1440&&from<720?1440:0);next.d=length;delete next.tripSpan
+if(!oldLeg||timeChanged||inputClock(start)!==v.t||inputClock(finish)!==v.finish||!!v.tomorrow!==(start>=1440)||s.p!==+v.p){
+ next.manualTime=!!(s.manualTime||!oldLeg||timeChanged||inputClock(start)!==v.t||inputClock(finish)!==v.finish||!!v.tomorrow!==(start>=1440))
+ next.t=from+(v.tomorrow?1440:0);next.d=length;delete next.tripSpan
  if(+v.p===3)next.tripSpan=length
 }
 }
@@ -197,11 +195,12 @@ if($('timeHint')){
  const hint=()=>{$('timeHint').textContent=[f.p?.value==='3'?'Start is the departure for Genting.':'',f.finish.value<f.t.value?'Ends the next day.':''].join(' ')}
  f.t.oninput=f.finish.oninput=hint;hint()
 }
+setupTimeFields(modal.querySelector('form'),oldLeg)
 }
 function inputClock(m){return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 function parseClock(v){let [h,m]=v.split(':').map(Number);return h*60+m}
 function customFields(){let on=$('dest').value==='-1';$('custom').hidden=!on;$('custom').querySelectorAll('input').forEach(el=>{el.disabled=!on;el.required=on&&el.name!=='park'});modal.querySelector('[name=finish]')?.oninput?.()}
-function fail(t){if(modal.open)$('err').textContent=t;else announceMove(t);return false}
+function fail(t){if(modal.open){$('err').textContent=t;$('err').scrollIntoView({block:'center'})}else announceMove(t);return false}
 function score(a){let r=plan(a,day);return r.reduce((v,s)=>v+s.kms*4+(s.t?((s.p===3?s.depart:s.arrival)-s.t)*3:0),0)+r.at(-1).arrival}
 function accept(a){
 let old=state.days[day];state.days[day]=a;calc()
@@ -250,16 +249,16 @@ const chevron='<svg class="foldIcon" aria-hidden="true" viewBox="0 0 24 24" fill
 function tripCard(s,mapPage){
  const canMove=movable(s)&&state.days[day].filter(movable).length>1
  const spot=esc(places[s.p][0]),name=esc(s.n)
- const late=s.returnTarget!=null&&isEnd(s)&&s.returnTarget<(s.returnMode==='leave'?s.depart:s.arrival)
+ const late=conflict(s)
  const travel=s.m?(s.foot?'Walk':s.beforePickup?'Before pickup':s.kms+' km'+(s.google?'':' est.'))+' · '+dur(s.m):''
  return `<article class="tripItem" data-index="${s.i}" data-move="${canMove}">
  <div class=when><div class=markers>${canMove?`<button type=button class=grip title="Drag to move or tap for options" aria-label="Move ${name}" aria-expanded=false>${gripIcon}</button>`:''}<span class=stepNo>${s.i+1}</span></div>
- <time>${stopTime(s)}</time><div class=stem></div></div>
+ <time>${stopTime(s)}</time>${isEnd(s)&&departureTime(s)?'<small>Depart</small>':''}<div class=stem></div></div>
  <div class=cardBody><div class=cardIntro><div class=stopText><strong><i class="badge ${s.k}">${I(s.k)}</i><span>${mapPage?spot:name}</span></strong>${spot!==name?`<p>${mapPage?name:spot}</p>`:''}</div>${editBtn(s)}</div>
  ${travel?`<small class=journey>${I(s.foot?'pin':'car')}${travel}</small>`:''}
- ${late?'<p class=danger>Past the chosen return time</p>':''}
+ ${late?`<p class=timingAlert>${late}</p>`:''}
  <div class=detailButtons><button type=button class=detailsToggle aria-expanded=false aria-controls="info-${s.i}">Details ${chevron}</button>${mapPage?`<button type=button class=locate onclick="focusDayStop(${s.i})">${I('pin')} Locate</button>`:''}</div>
- <div class=extraInfo id="info-${s.i}" hidden>${detailsFor(s,true)}
+ <div class=extraInfo id="info-${s.i}" hidden>${detailsFor(s,true)}${!isEnd(s)?field('End',mapClock(s.manualTime?s.t+(s.tripSpan??s.d):s.end)):''}
  ${s.m?field('Travel',mapClock(s.depart)+' departure · '+mapClock(s.arrival)+' arrival'+(s.kms?' · Rental day '+(s.win+1):'')):''}
  <a target=_blank rel=noopener href="${s.m?maps(s):openPlace(s.p)}">${I('pin')} Google Maps</a></div></div>
  <div class=moreMap hidden>${mapBox(s.p,s.i)}</div></article>`
@@ -272,14 +271,14 @@ function announceMove(text){
 function reorderNow(from,to){
  const list=state.days[day]
  if(from===to||!list[to]||!movable(list[from])||!movable(list[to]))return
- const slots=list.filter(movable).map(s=>s.t)
+ const slots=list.filter(movable).map(s=>({t:s.t,manualTime:s.manualTime}))
  const moved=list.slice()
  moved.splice(to,0,...moved.splice(from,1))
  let n=0
  const draft=moved.map(s=>{
   if(!movable(s))return s
-  const t=slots[n++]
-  return isPickup(s)?s:{...s,lock:0,t}
+  const slot=slots[n++]
+  return isPickup(s)?s:{...s,lock:0,...slot}
  })
  if(!accept(draft))return
  save()
@@ -378,3 +377,136 @@ function liftCard(e,row,grip){
  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=finish
 }
 render()
+
+// Keep tentative wheel changes separate from the saved itinerary.
+function clearReturn(form){
+ const input=form.elements.namedItem('target')
+ input.value=''
+ input.oninput()
+}
+function setupTimeFields(form,leg){
+ const f=form.elements
+ const target=f.namedItem('target')
+ for(const input of form.querySelectorAll('input[type=time]')){
+  const label=input.parentElement.firstChild.textContent.trim()
+  const btn=document.createElement('button')
+  btn.className='clockField';btn.type='button'
+  input.type='hidden';input.after(btn)
+  const sync=()=>{
+   const value=input.value?time(parseClock(input.value)):'Automatic'
+   btn.innerHTML=I('clock')+'<span>'+value+'</span>'
+   btn.setAttribute('aria-label',label+' '+value)
+  }
+  const previous=input.oninput
+  input.oninput=()=>{previous?.();sync()}
+  sync()
+  btn.onclick=()=>chooseTime(input,label,leg)
+ }
+ if(target){
+  f.mode.onchange=()=>{
+   if(!target.value)return
+   const value=f.mode.value==='leave'?leg.depart:leg.arrival
+   target.value=inputClock(value);f.offset.value=String(value>=1440&&day<3?1440:0)
+   target.oninput()
+  }
+ }
+}
+function chooseTime(input,label,leg){
+ const form=input.form,f=form.elements
+ const old=parseClock(input.value||inputClock(forecastTime(leg)))
+ const sheet=document.createElement('dialog')
+ sheet.className='wheelSheet'
+ sheet.setAttribute('aria-labelledby','wheelTitle')
+ sheet.innerHTML=`<div class=handle></div><div class="row between"><h2 id=wheelTitle>Set ${label.toLowerCase()} time</h2><small>24-hour clock</small></div>
+ <div class=clockShortcuts><button data-add="15">+15 min</button><button data-add="30">+30 min</button><button data-add="60">+1 hour</button></div>
+ <div class=dials><div role=spinbutton aria-label="Hour" tabindex=0></div><b>:</b><div role=spinbutton aria-label="Minute" tabindex=0></div></div>
+ <div class="row clockActions"><button class=outline>Cancel</button><button class=solid>Done</button></div>`
+ document.body.append(sheet)
+ const columns=sheet.querySelectorAll('[role=spinbutton]')
+ const hours=makeDial(columns[0],24,Math.floor(old/60)),minutes=makeDial(columns[1],60,old%60)
+ const value=()=>hours.read()*60+minutes.read()
+ let carry=0
+ sheet.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
+  const next=value()+Number(b.dataset.add)
+  if(next>=1440)carry=1
+  hours.set(Math.floor(next/60)%24);minutes.set(next%60)
+ })
+ function close(){
+  if(sheet.classList.contains('leaving'))return
+  sheet.classList.add('leaving')
+  setTimeout(()=>{sheet.close();sheet.remove()},reduceMotion()?0:150)
+ }
+ sheet.oncancel=e=>{e.preventDefault();close()}
+ sheet.onclick=e=>{if(e.target===sheet&&e.clientY<sheet.getBoundingClientRect().top)close()}
+ sheet.querySelector('.outline').onclick=close
+ const done=sheet.querySelector('.solid')
+ done.onclick=()=>{
+  const v=value()
+  if(input.name==='t'){
+   if(!form.dataset.endEdited){
+    f.finish.value=inputClock(v+(parseClock(f.finish.value)-old+1440)%1440)
+    f.finish.oninput()
+   }
+   if(carry&&f.tomorrow)f.tomorrow.checked=true
+  }else if(input.name==='finish')form.dataset.endEdited='yes'
+  else if(carry&&day<3)f.offset.value='1440'
+  form.dataset.timeChanged='yes'
+  input.value=inputClock(v);input.oninput()
+  close()
+ }
+ sheet.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('[role=spinbutton]')){e.preventDefault();done.click()}}
+ sheet.showModal()
+ columns[0].focus({preventScroll:true})
+}
+function makeDial(el,count,initial){
+ const step=46,wrap=n=>(n%count+count)%count
+ let pos=initial,drag=null,timer
+ el.setAttribute('aria-valuemin',0);el.setAttribute('aria-valuemax',count-1)
+ const rows=Array.from({length:7},()=>el.appendChild(document.createElement('span')))
+ const read=()=>wrap(Math.round(pos))
+ function paint(){
+  el.setAttribute('aria-valuenow',read())
+  rows.forEach((row,k)=>{
+   const n=Math.round(pos)+k-3,d=n-pos
+   row.textContent=String(wrap(n)).padStart(2,'0')
+   row.style.transform='translateY('+(d*step)+'px) scale('+(1-Math.min(1,Math.abs(d)*.17))+')'
+   row.style.opacity=String(Math.max(0,1-Math.abs(d)*.45))
+  })
+ }
+ function set(n){
+  clearTimeout(timer);pos=Math.round(n);paint()
+  if(!reduceMotion()){
+   const drift=Math.max(-2,Math.min(2,+el.dataset.previous-pos))
+   if(drift)el.animate([{transform:'translateY('+drift*step+'px)'},{transform:'translateY(0)'}],{duration:160,easing:'ease-out'})
+  }
+  el.dataset.previous=pos
+ }
+ el.dataset.previous=pos;paint()
+ el.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  el.focus({preventScroll:true});el.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,y:e.clientY,start:pos}
+ }
+ el.onpointermove=e=>{
+  if(drag?.id!==e.pointerId)return
+  pos=drag.start+(drag.y-e.clientY)/step;paint()
+ }
+ el.onpointerup=e=>{
+  if(drag?.id!==e.pointerId)return
+  const delta=drag.y-e.clientY
+  const next=Math.abs(delta)<5?drag.start+Math.round((e.clientY-el.getBoundingClientRect().top-el.clientHeight/2)/step):drag.start+delta/step
+  el.dataset.previous=pos;drag=null;set(next)
+ }
+ el.onpointercancel=el.onlostpointercapture=()=>{if(drag){drag=null;set(pos)}}
+ el.addEventListener('wheel',e=>{
+  e.preventDefault()
+  const delta=e.deltaMode?Math.sign(e.deltaY):Math.max(-3,Math.min(3,e.deltaY/70))
+  pos+=delta;paint();clearTimeout(timer)
+  timer=setTimeout(()=>{el.dataset.previous=pos;set(pos)},100)
+ },{passive:false})
+ el.onkeydown=e=>{
+  const d={ArrowDown:1,ArrowUp:-1,PageDown:5,PageUp:-5,Home:-pos,End:count-1-pos}[e.key]
+  if(d!==undefined){e.preventDefault();set(pos+d)}
+ }
+ return {read,set}
+}
