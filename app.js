@@ -546,7 +546,7 @@ function chooseTime(input,label,leg){
  })
  function close(){
   if(sheet.classList.contains('leaving'))return
-  sheet.classList.add('leaving')
+  hours.stop();minutes.stop();sheet.classList.add('leaving')
   setTimeout(()=>{sheet.close();sheet.remove()},reduceMotion()?0:150)
  }
  sheet.oncancel=e=>{e.preventDefault();close()}
@@ -586,42 +586,63 @@ function makeDial(el,count,initial){
    row.style.opacity=String(Math.max(0,1-Math.abs(d)*.45))
   })
  }
- function set(n){
-  clearTimeout(timer);pos=Math.round(n);paint()
-  if(!reduceMotion()){
-   const drift=Math.max(-2,Math.min(2,+el.dataset.previous-pos))
-   if(drift)el.animate([{transform:'translateY('+drift*step+'px)'},{transform:'translateY(0)'}],{duration:160,easing:'ease-out'})
+ let frame=0
+ function stop(){cancelAnimationFrame(frame);frame=0;clearTimeout(timer);drag=null}
+ function set(n){stop();pos=wrap(Math.round(n));paint()}
+ function glide(target,ms){
+  stop()
+  const start=pos,distance=Math.round(target)-start,epoch=performance.now()
+  if(reduceMotion()||Math.abs(distance)<.005)return set(target)
+  function tick(now){
+   const t=Math.min(1,Math.max(0,(now-epoch)/ms))
+   if(t===1)return set(target)
+   pos=start+distance*(1-(1-t)**3);paint()
+   frame=requestAnimationFrame(tick)
   }
-  el.dataset.previous=pos
+  frame=requestAnimationFrame(tick)
  }
- el.dataset.previous=pos;paint()
+ paint()
+ el.setAttribute('aria-label',count===24?'Hours':'Minutes')
  el.onpointerdown=e=>{
   if(!e.isPrimary||e.button!==0)return
-  el.focus({preventScroll:true});el.setPointerCapture(e.pointerId)
-  drag={id:e.pointerId,y:e.clientY,start:pos}
+  const moving=!!frame
+  stop();el.focus({preventScroll:true});el.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,y:e.clientY,start:pos,moving,samples:[[e.timeStamp,e.clientY]],moved:false}
  }
- el.onpointermove=e=>{
-  if(drag?.id!==e.pointerId)return
-  pos=drag.start+(drag.y-e.clientY)/step;paint()
+ function track(e){
+  const samples=drag.samples
+  samples.push([e.timeStamp,e.clientY])
+  while(samples.length>2&&samples[0][0]<e.timeStamp-95)samples.shift()
+  const delta=drag.y-e.clientY
+  drag.moved||=Math.abs(delta)>5
+  pos=drag.start+delta/step;paint()
  }
+ el.onpointermove=e=>{if(drag?.id===e.pointerId)track(e)}
  el.onpointerup=e=>{
   if(drag?.id!==e.pointerId)return
-  const delta=drag.y-e.clientY
-  const next=Math.abs(delta)<5?drag.start+Math.round((e.clientY-el.getBoundingClientRect().top-el.clientHeight/2)/step):drag.start+delta/step
-  el.dataset.previous=pos;drag=null;set(next)
+  const idle=e.timeStamp-drag.samples.at(-1)[0]
+  track(e)
+  if(!drag.moved){
+   const offset=drag.moving?0:Math.round((e.clientY-el.getBoundingClientRect().top-el.clientHeight/2)/step)
+   return glide(drag.start+offset,165)
+  }
+  const [t,y]=drag.samples[0],v=(y-e.clientY)/Math.max(16,e.timeStamp-t)/step
+  const speed=Math.min(.062,Math.abs(v))
+  if(idle>80||speed<.005||reduceMotion())return glide(pos,145)
+  const duration=Math.min(760,235+speed*9300)
+  glide(pos+Math.sign(v)*speed*duration/3,duration)
  }
- el.onpointercancel=el.onlostpointercapture=()=>{if(drag){drag=null;set(pos)}}
+ el.onpointercancel=el.onlostpointercapture=e=>{if(drag?.id===e.pointerId)glide(pos,140)}
  el.addEventListener('wheel',e=>{
-  e.preventDefault()
-  const delta=e.deltaMode?Math.sign(e.deltaY):Math.max(-3,Math.min(3,e.deltaY/70))
-  pos+=delta;paint();clearTimeout(timer)
-  timer=setTimeout(()=>{el.dataset.previous=pos;set(pos)},100)
+  e.preventDefault();if(drag)return
+  stop();pos+=e.deltaMode?Math.sign(e.deltaY):Math.max(-3,Math.min(3,e.deltaY/70));paint()
+  timer=setTimeout(()=>glide(pos,150),85)
  },{passive:false})
  el.onkeydown=e=>{
   const d={ArrowDown:1,ArrowUp:-1,PageDown:5,PageUp:-5,Home:-pos,End:count-1-pos}[e.key]
   if(d!==undefined){e.preventDefault();set(pos+d)}
  }
- return {read,set}
+ return {read,set,stop}
 }
 
 // Brief activation feedback for actions that don't retain a selected state.
