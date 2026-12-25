@@ -447,3 +447,13 @@ body .placeChips button{display:flex;flex:none;align-items:center;gap:5px;paddin
 body .placeChips button:hover{background:#ffd5e6;color:#492d27}
 .pickerFrame .maplibregl-ctrl-top-right{top:98px}
 body .mapbody .pickerFrame .mapview{height:clamp(325px,49dvh,480px)}
+.whole .surface,.pickerFrame,.maplibregl-canvas-container,.maplibregl-canvas,.whole .daypin button{touch-action:none!important;overscroll-behavior:contain}
+.whole .surface .daypin{transition:none!important;will-change:transform;overflow:visible;backface-visibility:hidden}
+.expenseGroup{padding-bottom:14px}
+.expenseGroup .costStop{font-weight:700;padding-bottom:6px}
+.expenseGroup .outline{margin-top:8px;border:1px dashed #a6b797;background:#eef4e856}
+.expense{width:100%;display:flex;gap:10px;align-items:center;padding:10px 4px;font-size:15px;border-bottom:1px solid #efdfdf;border-radius:0}
+.expense span,.costLine span{overflow-wrap:anywhere;text-align:left;margin-right:auto}
+.expense svg{width:16px;height:16px;flex:none}
+.expense strong{white-space:nowrap}
+.whole .surface .daypin{left:0;top:0}

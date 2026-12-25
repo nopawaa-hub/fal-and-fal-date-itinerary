@@ -137,9 +137,9 @@ async function styledMap(){
  for(const l of style.layers){
   const id=label(l),p=l.paint??={}
   if(l.type==='background'&&dark)p['background-color']='#19283e'
-  if(l.type==='line'&&dark&&road.test(id)){
+  if(l.type==='line'&&road.test(id)){
    const outline=/case|casing|outline|border/.test(id)
-   p['line-color']=outline?'#122136':/motorway|highway|trunk|primary/.test(id)?'#67c8bc':hybrid?'#ced6db':'#556d88'
+   p['line-color']=outline?(dark?'#402338':'#d89aad'):/motorway|highway|trunk|primary/.test(id)?'#f69abd':dark?'#ba7998':'#ffd6e3'
    if(hybrid)p['line-opacity']=outline?.9:.68
   }
   if(l.type!=='symbol')continue
@@ -171,6 +171,9 @@ async function createMap(container,center,zoom=14){
  }
  return {url}
  }})
+ const zone=container.closest('.surface,.pickerFrame')||container
+ function contain(e){if(e.cancelable&&(e.type.startsWith('gesture')||e.touches.length>1))e.preventDefault()}
+ for(const type of ['touchmove','gesturestart','gesturechange'])zone.addEventListener(type,contain,{passive:false,capture:true})
  let vector=Object.values(style.sources).some(src=>src.type==='vector')
  let revision=0
  container.swapLayer=async()=>{const id=++revision,updated=await styledMap();if(id!==revision||!container.isConnected)return;vector=Object.values(updated.sources).some(src=>src.type==='vector');map.setStyle(updated,{diff:false})}
@@ -393,16 +396,16 @@ function hasCoords(p){return Number.isFinite(places[p]?.[2])&&Number.isFinite(pl
 function routePoint(p){return {lat:places[p][2],lng:places[p][3]}}
 function daySections(a){
 const sections=[]
-function add(p,q,mode){
+function add(p,q,mode,index){
 if(p===q)return
 let last=sections.at(-1)
-if(last&&last.mode===mode&&last.ids.at(-1)===p&&last.ids.length<11)last.ids.push(q)
-else sections.push({mode,ids:[p,q]})
+if(last&&last.mode===mode&&last.ids.at(-1)===p&&last.ids.length<11){last.ids.push(q);last.targets.push(index)}
+else sections.push({mode,ids:[p,q],targets:[index]})
 }
 let prev=a[0]?.from??0
 for(let s of a){
-if(prev!==s.from)add(prev,s.from,'WALK')
-add(s.from,s.p,s.foot?'WALK':'DRIVE')
+if(prev!==s.from)add(prev,s.from,'WALK',s.i)
+add(s.from,s.p,s.foot?'WALK':'DRIVE',s.i)
 prev=s.p
 }
 return sections
@@ -429,7 +432,7 @@ function fetchRoad(sec){
  const legs=r.legs.map(l=>{
  const meters=l.summary?.lengthInMeters,seconds=l.summary?.travelTimeInSeconds
  if(!Number.isFinite(meters)||meters<0||!Number.isFinite(seconds)||seconds<0)throw Error('Incomplete route')
- return {meters,seconds,start:l.points?.[0],end:l.points?.at(-1)}
+ return {meters,seconds,coords:(l.points||[]).map(p=>[p.longitude,p.latitude]),start:l.points?.[0],end:l.points?.at(-1)}
  })
  const data={legs,path:r.legs.flatMap(l=>(l.points||[]).map(p=>({lat:p.latitude,lng:p.longitude})))}
  if(displayedRoutes.has(body))roadResults.set(body,data);return data
@@ -550,8 +553,10 @@ seen.push({...point,x:point.x,y:point.y,div,width:div.offsetWidth,height:div.off
 }
 seen.sort((a,b)=>b.height-a.height)
 for(const {x,y,width,height,div} of seen){
-const pos=labelPosition(w,h,x,y,width,height,occupied,seen)
-div.style.left=pos.l+'px';div.style.top=pos.t+'px'
+const moving=viewer.isMoving(),offset=div.pinOffset
+const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offset.y+height}:labelPosition(w,h,x,y,width,height,occupied,seen)
+if(!moving||!offset)div.pinOffset={x:pos.l-x,y:pos.t-y}
+div.style.transform='translate3d('+pos.l+'px,'+pos.t+'px,0)'
 occupied.push(pos)
 lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'))
 
@@ -596,24 +601,28 @@ async function start(){
  const features=[]
  const bounds=points.map(p=>[p.lng,p.lat])
  for(const sec of sections){
- const path=roadResults.get(routeBody(sec))?.path
- if(path?.length>1){const coordinates=path.map(p=>[p.lng,p.lat]);bounds.push(...coordinates);features.push({type:'Feature',properties:{mode:sec.mode},geometry:{type:'LineString',coordinates}})}
+ const result=roadResults.get(routeBody(sec))
+ result?.legs.forEach(({coords:coordinates},index)=>{
+  if(coordinates.length<2)return
+  bounds.push(...coordinates)
+  features.push({type:'Feature',properties:{mode:sec.mode,ink:pinColor(sec.targets[index])},geometry:{type:'LineString',coordinates}})
+ })
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
  function drawRoutes(){
  if(!map.isStyleLoaded()||map.getSource('day-route'))return
  map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features}})
- map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#8d2457','line-width':12}})
- map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['match',['get','mode'],'WALK','#fa88b9','#f53f91'],'line-width':8}})
+ map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff7fa','line-width':9}})
+ map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','ink'],'line-width':6.5}})
  routeArrow(map)
- map.addLayer({id:'day-route-direction',source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
+ map.addLayer({id:'day-route-direction',source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-size':0.8,'icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
  }
- map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('resize',layout)
+ map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
- msg.textContent=features.length===sections.length?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
+ msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
 }
 start().catch(e=>{if(!disposed){msg.textContent=e.message;settingsLink(canvas)}})
 }
