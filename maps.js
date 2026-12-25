@@ -28,7 +28,7 @@ function issue(api,status){
  if(status===401||status===403||status===429)providerFailures[api]=e
  return e
 }
-function manualSearch(){return localStorage.getItem('klManual')!=='0'}
+function manualSearch(){return localStorage.getItem('klManualV2')==='1'}
 function geoDay(){return new Intl.DateTimeFormat('en-CA',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
 function geoCount(){try{let u=JSON.parse(localStorage.getItem(geoUsageKey)||'{}');return u.day===geoDay()?Number(u.count||0):0}catch{return 0}}
 function takeGeoRequest(){
@@ -40,7 +40,7 @@ function takeGeoRequest(){
 function searchConfigured(){return !!(localStorage.getItem(keyName)||localStorage.getItem(geoKey))}
 function keySettings(){return `<details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="Paste your Geoapify API key"></label>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys are stored in this browser only; counters are local safeguards.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 function storeKey(v){
- localStorage.setItem('klManual',v.manual?'1':'0')
+ localStorage.setItem('klManualV2',v.manual?'1':'0')
  let changed=false
  for(const [key,value,clear] of [[keyName,v.mapsKey,v.clearKey],[geoKey,v.geoKey,v.clearGeoKey]]){
   if(clear){localStorage.removeItem(key);changed=true}
@@ -88,6 +88,24 @@ async function searchGeo(q,typeahead=false,center={lat:3.139,lng:101.687}){
  if(!res.ok){let e='Geoapify search failed (HTTP '+res.status+').';if([401,403,429].includes(res.status)){e=res.status===429?'Geoapify rate limit reached. Check your account quota.':'Geoapify access denied. Check your key and domain restrictions.';providerFailures.Geoapify=e}throw Error(e)}
  const data=await res.json()
  return (data.results||[]).filter(r=>Number.isFinite(r.lat)&&Number.isFinite(r.lon)).map(r=>({lookup:true,source:'Geoapify',name:r.name||r.address_line1||r.formatted||q,address:r.formatted||r.address_line2||'',area:r.city||r.county||r.state||'Malaysia',lat:r.lat,lng:r.lon}))
+}
+function searchWords(text){
+ return String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(residensi|residences?|residency)\b/g,'residence').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+}
+function rankPlaces(items,q,center={lat:3.139,lng:101.687}){
+ const query=searchWords(q)
+ if(!query)return []
+ const tokens=query.split(' '),core=tokens.filter(t=>t!=='residence')
+ const terms=core.length?core:tokens
+ return items.map((c,index)=>{
+  const name=searchWords(c.name),words=name.split(' '),address=searchWords([c.address,c.area].join(' ')).split(' ')
+  const match=t=>words.includes(t)?10:words.some(w=>w.startsWith(t))?7:address.includes(t)?4:address.some(w=>w.startsWith(t))?2:0
+  const scores=terms.map(match)
+  const score=(name===query?150:name.startsWith(query)?90:name.includes(query)?70:0)
+   +(tokens.every(t=>words.includes(t))?55:0)+(scores.every(Boolean)?30:0)
+   +scores.reduce((a,b)=>a+b,0)+(name===terms.join(' ')?20:0)
+  return {c,index,score,matched:scores.every(Boolean),distance:Math.hypot(c.lat-center.lat,c.lng-center.lng)}
+ }).filter(r=>r.c.lookup||r.matched).sort((a,b)=>b.score-a.score||a.distance-b.distance||a.index-b.index).map(r=>r.c)
 }
 function distinctSearch(items){
  const norm=s=>(s||'').toLowerCase().replace(/[^a-z0-9]/g,'')
@@ -169,14 +187,14 @@ pick.innerHTML=`<strong>${esc(c.name)}</strong><p>${esc(c.address||[c.lat.toFixe
 function startEdit(index){day=+target;render();edit(index,selected)};pick.querySelector('button').onclick=()=>isEdit?fillPlace(selected):startEdit(+i)
 if(pick.querySelector('.outline'))pick.querySelector('.outline').onclick=()=>startEdit(-1)
 }
-function results(items){hits.replaceChildren();for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+' · '+esc(c.source||'Saved place')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.lookup)){const credit=document.createElement('small');credit.innerHTML=(items.some(c=>c.source==='TomTom')?'Search data © TomTom':'')+(items.some(c=>c.source==='Geoapify')?' · <a href="https://www.geoapify.com/" target="_blank" rel="noopener" style="display:inline;padding:0;min-height:0;border:0;background:none;font-size:inherit">Powered by Geoapify</a> · © OpenStreetMap contributors':'');credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
+function results(items){hits.replaceChildren();hits.scrollTop=0;for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+' · '+esc(c.source||'Saved place')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.lookup)){const credit=document.createElement('small');credit.innerHTML=(items.some(c=>c.source==='TomTom')?'Search data © TomTom':'')+(items.some(c=>c.source==='Geoapify')?' · <a href="https://www.geoapify.com/" target="_blank" rel="noopener" style="display:inline;padding:0;min-height:0;border:0;background:none;font-size:inherit">Powered by Geoapify</a> · © OpenStreetMap contributors':'');credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
 let seq=0
-function local(q){return places.map(([name,area,lat,lng],id)=>({name,area,lat,lng,id})).filter(c=>Number.isFinite(c.lat)&&Number.isFinite(c.lng)&&q&&(c.name+' '+c.area).toLowerCase().includes(q.toLowerCase())).slice(0,6)}
+function local(q){return rankPlaces(places.map(([name,area,lat,lng],id)=>({name,area,lat,lng,id})).filter(c=>hasCoords(c.id)),q).slice(0,6)}
 function suggest(){
  clearTimeout(timer)
- if(searchConfigured()&&!manualSearch()&&input.value.trim().length>=4)timer=setTimeout(()=>{if(box.isConnected&&(isEdit||box.open))search(true)},650)
+ if(searchConfigured()&&!manualSearch()&&input.value.trim().length>=3)timer=setTimeout(()=>{if(box.isConnected&&(isEdit||box.open))search(true)},400)
 }
-input.oninput=()=>{seq++;pick.replaceChildren();results(local(input.value.trim()));suggest()}
+input.oninput=()=>{seq++;status.textContent="";pick.replaceChildren();results(local(input.value.trim()));suggest()}
 input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search()}}
 async function search(typeahead=false){
  clearTimeout(timer);const q=input.value.trim(),n=++seq
@@ -188,7 +206,7 @@ async function search(typeahead=false){
  const response=await searchProviders(q,typeahead===true,center?{lat:center.lat,lng:center.lng}:undefined)
  if(n!==seq||!box.isConnected)return
  const remote=response.flatMap(p=>p.items),errors=response.filter(p=>p.error).map(p=>p.name+': '+p.error)
- results(distinctSearch([...found,...remote]))
+ results(distinctSearch(rankPlaces([...found,...remote],q,center||undefined)))
  status.textContent=(remote.length?'Choose a result to pin it.':'No online results. Try a more specific name or address.')+(!localStorage.getItem(geoKey)?' Add Geoapify in Settings for more results.':'')+(errors.length?' '+errors.join(' '):'')
 }
 el('button').onclick=search;input.onfocus=()=>input.select()
