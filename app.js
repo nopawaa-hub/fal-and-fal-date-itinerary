@@ -1,0 +1,380 @@
+const paths={
+trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
+route:'M6 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6h11a4 4 0 0 1 0 8H7a3 3 0 1 0 3 3M17 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+calendar:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2M8 17h2',
+meter:'M3 18a10 10 0 1 1 18 0H3M12 15l5-6M6 12h1m5-6v1',
+settings:'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
+plus:'M12 5v14M5 12h14',x:'M5 5l14 14M5 19L19 5',edit:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
+car:'M3 17v-6l3-6h12l3 6v6H3M3 11h18M6 14h1m10 0h1M5 17v2m14-2v2',
+bed:'M2 19V6m0 10h20v3m0-3v-5q0-2-3-2h-8v7M2 12h9M5 8h3v4',
+food:'M4 3v6q0 4 6 1V3M7 3v18M19 21V3q-5 1-5 11h5',
+play:'M8 6h8q4-1 5 6l1 6q-1 4-6-2H8q-5 6-6 2l1-6q1-7 5-6M6 11h4m-2-2v4m7-2h.1m2-2h.1',
+moon:'M20 16A10 10 0 0 1 8 3a10 10 0 1 0 12 13',
+pin:'M12 22S4 14 4 10a8 8 0 1 1 16 0q0 4-8 12M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+fuel:'M3 21V4h11v17M2 21h13M3 11h11m0 2q3-1 3 2v2a2 2 0 0 0 4 0V8l-4-4',
+leaf:'M3 21L15 9M6 18Q-2 5 20 3q2 20-14 15',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',check:'M4 12l5 5L20 6'}
+const I=k=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`,$=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+$('settingsBtn').innerHTML=I('settings')+' Settings'
+const places=[
+['Suria Pantai','Pantai Dalam',3.102,101.665,'Confirm the handover bay with your host. Use an assigned or visitor space.'],
+['1 Utama','Bandar Utama',3.15,101.616,'Use the mall car park and stay parked for lunch and GAMEON.'],
+['The Waterfront, Desa ParkCity','Desa ParkCity',3.186,101.627,'Use the Waterfront car park. Walk between the lake and dinner.'],
+['SkyAvenue, Genting Highlands','Genting Highlands',3.424,101.795,'Follow signs to resort parking near SkyAvenue. Note the level and lift lobby.'],
+['Mid Valley Megamall','Mid Valley',3.118,101.677,'Use mall parking. Photograph the zone and pillar number.'],
+['IOI City Mall','Putrajaya',2.97,101.714,'Use the mall car park. Check the directory for the rink or District 21 before choosing a lift.'],
+['Anjung Floria','Putrajaya',2.907,101.681,'Look for signed event parking and check garden access before leaving the mall.'],
+['Pavilion Kuala Lumpur','Bukit Bintang',3.149,101.714,'Use Pavilion parking. Keep the same bay for lunch and shopping.'],
+['Suria KLCC','KLCC',3.158,101.712,'Park under KLCC. Walk to Saloma Link and back if convenient.'],
+['Saloma Link','KLCC',3.163,101.709,'Leave the car at KLCC and walk. Allow time to walk back.'],
+['Petrol station near Suria Pantai','Pantai Dalam',3.109,101.67,'Choose a nearby station in Maps and keep the receipt.'],
+['Central Market Kuala Lumpur','Chinatown',3.145,101.695,'Check the signed car park near the market. Explore on foot.'],
+['Batu Caves','Gombak',3.237,101.684,'Follow signs to the temple car park.'],
+['Perdana Botanical Gardens','Lake Gardens',3.143,101.684,'Choose a signed lot close to your preferred garden entrance.'],
+['The Exchange TRX','Bukit Bintang',3.142,101.719,'Use the mall basement and record the lift lobby.']]
+const seed=[
+[[330,0,390,'Arrive & rest','bed','Arrive in KL around 5–6 AM. Rest before pickup.',1],[720,0,20,'Rental car pickup','car','Collect the Bezza and record the odometer.',1],[780,1,60,'Lunch at 1 Utama','food'],[840,1,130,'GAMEON racing','play'],[1020,2,90,'Lakeside stroll','leaf'],[1110,2,180,'Dinner & rest','food'],[1290,3,75,'Genting Highlands','moon','Leave 9–10 PM. Enjoy the view and check what’s still open. Only drive back when rested.'],[0,0,0,'Back to Suria Pantai','bed','',1]],
+[[600,0,30,'Slow morning','bed','Start later if you need more rest.',1],[660,4,95,'BBQ Town','food'],[810,5,30,'Explore IOI City Mall','pin'],[840,5,135,'Ice skating or District 21','play'],[1020,6,90,'Anjung Floria','leaf'],[1140,6,120,'Dinner nearby','food'],[0,0,0,'Back to Suria Pantai','bed','',1]],
+[[660,0,15,'Get ready','bed','',1],[720,7,120,'Hot Crush','food'],[840,7,80,'Shopping & photobooth','play'],[960,8,180,'KLCC & the park','leaf'],[1140,8,45,'Dinner at KLCC','food'],[1200,9,105,'Saloma Link','moon','Walk back to your car at KLCC before leaving.'],[0,0,0,'Back to Suria Pantai','bed','',1]],
+[[540,0,90,'Breakfast nearby','food','Walk from your stay.',1],[660,10,25,'Refuel & prepare car','fuel'],[720,0,0,'Rental car return','car','Return the Bezza by noon. Take final photos.',1]]]
+const initial={days:seed.map(a=>a.map(([t,p,d,n,k,note='',lock=0])=>({t,p,d,n,k,note,lock}))),extra:[],eff:15,actual:['','','']}
+let state=JSON.parse(localStorage.getItem('kl27v1')||'null')||structuredClone(initial),day=0,page=0,plans,km,tot
+places.push(...state.extra)
+const days=['Tuesday','Wednesday','Thursday','Friday'],time=m=>((Math.floor(m/60)%12)||12)+':'+String(m%60).padStart(2,'0')+(m%1440<720?' AM':' PM'),dur=m=>[m>=60?Math.floor(m/60)+'h':'',m%60?m%60+'m':''].join(' ').trim(),lit=k=>(k/state.eff).toFixed(1)
+const legs={'0-1':[15,35],'1-2':[8,25],'2-3':[53,75],'0-3':[61,85],'0-4':[6,25],'4-5':[26,45],'5-6':[12,25],'0-6':[31,50],'0-7':[13,40],'7-8':[2,20],'0-8':[11,35],'0-10':[2,10]}
+function leg(a,b){
+if(a===b)return [0,0]
+let l=legs[[Math.min(a,b),Math.max(a,b)].join('-')]
+if(l)return l
+let A=places[a],B=places[b],dist=Math.ceil(Math.hypot(A[2]-B[2],A[3]-B[3])*111*([a,b].includes(3)?1.58:1.4))+1
+return [dist,Math.ceil((dist*(dist>25?1.35:2.3)+10)/5)*5]}
+const isPickup=s=>s?.lock&&s.n==='Rental car pickup'
+const isEnd=s=>s?.lock&&(s.n==='Rental car return'||(!s.t&&s.d===0))
+const movable=s=>!isEnd(s)
+function fmtKm(k){return +(Math.round(k*1000)/1000).toFixed(3)}
+function driveMinutes(a){return Math.ceil(a.reduce((total,s)=>total+s.driveSeconds,0)/60)}
+function plan(list,j){
+ const base=timeline(list,j,[])
+ const data=driveSections(base).flatMap(sec=>roadResults.get(routeBody(sec))?.legs||Array(sec.ids.length-1).fill(null))
+ return data.some(Boolean)?timeline(list,j,data):base
+}
+function timeline(list,j,data){
+let idx=0
+let end=0,car=j===0?(list[0]?.p??0):(state.days[j-1].at(-1)?.p??0),walk=false
+const pickup=j===0?list.findIndex(isPickup):-1
+return list.map((s,i)=>{
+let foot=s.p===9&&car===8,[k,m]=foot?[0,15]:leg(car,s.p)
+let road=!foot&&car!==s.p?data[idx++]:null
+if(road){k=road.meters/1000;m=Math.ceil(road.seconds/60)}
+let driveSeconds=road?road.seconds:k?m*60:0
+if(walk&&!foot)m+=15
+const beforePickup=pickup>=0&&i<=pickup
+if(!j&&!beforePickup&&s.p!==car)end=Math.max(end,720);let start=Math.max(end,s.t||0),depart=start
+if(s.p!==3&&!foot&&s.t)depart=Math.max(end,s.t-m)
+else if(foot&&s.t)depart=Math.max(end,s.t-m)
+if(j===3&&isEnd(s))depart=end
+let target=s.returnTarget
+if(isEnd(s)&&target!=null)depart=Math.max(end,target-(s.returnMode==='leave'?0:m))
+let arrival=isEnd(s)&&target!=null?depart+m:Math.max(s.t||0,depart+m),win=Math.min(2,Math.max(0,j-(depart<720?1:0))),from=car
+if(!foot)car=s.p
+walk=foot;end=s.p===3&&s.tripSpan!=null?Math.max(arrival,depart+s.tripSpan):arrival+s.d
+return {...s,j,beforePickup,kms:beforePickup?0:k,google:!!road,driveSeconds:beforePickup?0:driveSeconds,m,depart,arrival,end,win,from,foot,i}
+})}
+function calc(){km=[0,0,0];plans=state.days.map(plan);plans.flat().forEach(s=>km[s.win]+=Math.round(s.kms*1000));tot=km.reduce((a,b)=>a+b,0)/1000;km=km.map(m=>m/1000)}
+function save(){try{localStorage.setItem('kl27v1',JSON.stringify(state))}catch{$('save').textContent='Storage unavailable · edits last until reload'}render()}
+function bar(name,k,cap){return `<div class="row between stat"><span>${name}</span><span><b>${k}</b> / ${cap} km</span></div><div class=bar><div style="width:${Math.min(100,k/cap*100)}%;background:${k>cap?'#9e4356':k>=cap*.9?'#d29324':''}"></div></div><small class="${k>cap?'danger':''}">${fmtKm(Math.abs(cap-k))} km ${k>cap?'over limit':'remaining'}</small>`}
+const destination=p=>p>=15?places[p].slice(2,4).join(','):places[p][0]+', Malaysia'
+const maps=s=>`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(namedPoint(s.from))}&destination=${encodeURIComponent(namedPoint(s.p))}&travelmode=${s.foot?'walking':'driving'}`
+const title=(t,b='')=>`<div class="row between line"><h2>${t}</h2>${b}</div>`
+const editBtn=s=>`<div class=stopActions><button type=button class=icon aria-label="Edit ${esc(s.n)}" onclick="edit(${s.i})">${I('edit')}</button><button type=button class="icon deleteStop" title="Delete stop" aria-label="Delete ${esc(s.n)}" onclick="removeStop(${s.i})">${I('trash')}</button></div>`
+function field(label,value){return value?`<div class="field"><span>${label}</span><div>${value}</div></div>`:''}
+function detailsFor(s,parking=false){
+return field('Activity',`<strong>${esc(s.n)}</strong>`)+field('Location',esc(places[s.p][0]))+field('Notes',esc(s.note||''))+(parking?field('Parking',esc(places[s.p][4]||'')):'')
+}
+const dailyCap=200
+function dayName(i){return 'Day '+(i+1)+' · '+(5+i)+'–'+(6+i)+' Jan'}
+function dailySummary(values){
+return values.map((value,i)=>bar(dayName(i),value,dailyCap)).join('')
+}
+function dailyWarnings(values){
+return values.map((value,i)=>{
+ if(value<dailyCap)return ''
+ const delta=fmtKm(value-dailyCap)
+ return '<p class="danger dailyAlert">'+dayName(i)+' · '+(state.actual[i]===''?'Planned':'Logged')+' '+value+' km · '+(delta?delta+' km over the daily limit':'Daily limit reached')+'</p>'
+}).join('')
+}
+function render(){
+if(lifting){deferredRender=true;return}
+const widths=Array.from(document.querySelectorAll('#content .bar>div'),el=>({percent:el.parentElement.clientWidth?el.getBoundingClientRect().width/el.parentElement.clientWidth*100:parseFloat(el.style.width),color:getComputedStyle(el).backgroundColor}))
+calc();syncRoads()
+$('nav').innerHTML=['Itinerary','Map','Mileage'].map((n,i)=>`<button class="${page===i?'on':''}" onclick="page=${i};render();$('tabs').scrollIntoView({block:'nearest'})">${I(['calendar','route','meter'][i])}${n}</button>`).join('')
+$('tabs').innerHTML=days.map((n,i)=>`<button class="${day===i?'on':''}" onclick="day=${i};render()"><span>Day ${i+1}</span><b>${n.slice(0,3)}, ${5+i} Jan</b></button>`).join('')
+let a=plans[day],r=Math.min(day,2),dist=fmtKm(a.reduce((v,s)=>v+s.kms,0)),drive=driveMinutes(a),actual=km.map((k,i)=>state.actual[i]===''?k:+state.actual[i]),forecast=fmtKm(actual.reduce((a,b)=>a+b,0)),bad=actual.some(v=>v>dailyCap)
+let warning=(plans[0].some(s=>isPickup(s)&&s.arrival>720)?'<p class=danger>Pickup would be after noon. Move pickup earlier or shorten the preceding stop.</p>':'')+dailyWarnings(actual)+(plans[3].at(-1)?.arrival>720?'<p class=danger>Late return predicted. Shorten the final morning.</p>':'')
+let add='<button class="solid full addLast" onclick="edit(-1)">'+I('plus')+' Add stop</button>'
+let side=`<section class=panel><div class="row between"><h3 class=row>${I('meter')} Mileage</h3><span class="${bad?'danger':'tag'}">${bad?'Over limit':I('check')+' Within limit'}</span></div>${dailySummary(actual)}<p class=note>Noon to noon · No carryover</p><b>Trip total · ${forecast} / 600 km</b>${mileageSource(plans)}<div class=pair><div><small class=row>${I('clock')} Drive time</small><b>${dur(drive)||'0m'}</b></div><div><small class=row>${I('fuel')} Est. fuel</small><b>${lit(dist)} L</b></div></div><p class=note>${5+day} Jan itinerary · ${dist} km. Each drive counts on the rental day it starts.</p><button class="outline full" onclick="page=2;render();window.scrollTo(0,0)">Track mileage</button></section>`
+let groups=[...new Set(a.map(s=>places[s.p][1]))]
+let area=`<section class=panel><h3 class=row>${I('pin')} Stops by area</h3>${groups.map(g=>`<div class=chunk><strong>${esc(g)}</strong><p>${a.filter(s=>places[s.p][1]===g).map(s=>esc(s.n)).join(' · ')}</p></div>`).join('')}</section>`
+let list=a.map(s=>tripCard(s,false)).join('')
+let route=a.map(s=>tripCard(s,true)).join('')
+let breakdown=plans.map((items,index)=>`<div class="row between routeDay"><span>${5+index} Jan<small style="display:block">${roadStatus(items)}</small></span><b>${fmtKm(items.reduce((sum,s)=>sum+s.kms,0))} km</b></div>`).join('')
+let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small>${bar(state.actual[i]===''?'Planned':'Logged',actual[i],dailyCap)}<button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.google?'Google Maps':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
+$('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class=panel>${page===0?title(days[day]+', '+(5+day)+' Jan')+`<button class="quick full" style="display:none" onclick="page=2;render()">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L &nbsp; | &nbsp; D${r+1} · ${actual[r]}/200 km</button>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+add:page===1?title('Directions')+`${route||'<p>No stops yet.</p>'}<button class="outline full" onclick="optimize()">${I('leaf')} Optimize route</button>`+add:title('Daily mileage')+'<p class=note>Each rental day has a separate 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start, and walking is excluded.</p>'+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans)}</section>${page!==2?dayOverview(a,dist):''}<aside>${page===2?`<section class=panel><h3>All three rental days</h3><p class=note>3 days × 200 km = 600 km</p><b>${forecast} km forecast</b><p class=note>Planned total · ${tot} km. Logged distances replace the plan for each completed rental day. Extra kilometres on one day cannot be offset by another.</p><strong>${lit(tot)} L planned · ${state.eff} km/L</strong><button class="outline full" onclick="settings()">Adjust fuel economy</button></section>`:side+area}<section class=panel><h3 class=row>${I('leaf')} Driving notes</h3><p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>Google Routes supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small></section></aside></div>`
+if(!reduceMotion())document.querySelectorAll('#content .bar>div').forEach((el,i)=>{
+ const prev=widths[i],target=parseFloat(el.style.width)
+ if(prev&&Math.abs(prev.percent-target)>.05)el.animate([{width:prev.percent+'%',backgroundColor:prev.color},{width:el.style.width,backgroundColor:getComputedStyle(el).backgroundColor}],{duration:1250,easing:'cubic-bezier(.23,.72,.25,1)'})
+})
+wireCards()
+if($('whole'))buildDayMap($('whole'))
+}
+
+let modal=$('modal')
+function dismissEditor(){
+ if(!modal.open||modal.classList.contains('closing'))return
+ if(reduceMotion()||!modal.querySelector('.destinationEditor'))return modal.close()
+ modal.classList.add('closing')
+ modal.inert=true
+ setTimeout(()=>{modal.close();modal.inert=false;modal.classList.remove('closing')},200)
+}
+modal.oncancel=e=>{e.preventDefault();dismissEditor()}
+function show(name,html,fn){
+modal.innerHTML=title(name,'<button class=icon aria-label="Close" onclick="dismissEditor()">'+I('x')+'</button>')+`<form>${html}<p id=err class=red role=alert></p><button class="solid full" style="margin-top:14px">Save changes</button></form>`
+modal.querySelector('form').onsubmit=e=>{e.preventDefault();if(fn(Object.fromEntries(new FormData(e.target)))!==false){dismissEditor();save()}}
+modal.showModal();modal.scrollTop=0}
+function settings(){show('Trip settings',`${keySettings()}<label>Bezza fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. Changes stay on this browser.</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear all mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{state.eff=+v.eff;storeKey(v)})}
+function logKm(i){show('Rental day '+(i+1),`<label>Distance driven, noon ${5+i} to noon ${6+i} Jan (km)<input name=km type=number min=0 max=9999 step=0.001 value="${state.actual[i]}"></label><p>Enter the whole rental day’s distance. Subtract the starting odometer from the ending reading. Leave blank to use the plan.</p>`,v=>{state.actual[i]=v.km})}
+function returnFields(s,i){
+let leg=plans[day][i],value=s.returnTarget??leg.arrival
+return `<label>Return timing<select name=mode><option value=arrive ${s.returnMode!=='leave'?'selected':''}>Arrive at ${esc(places[s.p][0])}</option><option value=leave ${s.returnMode==='leave'?'selected':''}>Leave previous stop</option></select></label><div class=row><label>Time<input name=target type=time value="${String(Math.floor(value/60)%24).padStart(2,'0')}:${String(value%60).padStart(2,'0')}"></label><label>Date<select name=offset><option value=0>${5+day} Jan</option>${day<3?`<option value=1440 ${value>=1440?'selected':''}>${6+day} Jan</option>`:''}</select></label></div><p>${day===3?'The rental is due by noon on 8 Jan.':'For a return after midnight, choose the following date.'} Clear the time to restore automatic timing.</p><button type=button class=outline onclick="this.form.elements.target.value=''">Use automatic timing</button>`
+}
+function edit(i,choice){
+let list=state.days[day],s=list[i]||{t:0,d:60,n:'',p:1,k:'pin',note:''},other=list.filter((_,idx)=>idx!==i),fixed=isPickup(s)
+const oldLeg=plans[day][i],start=oldLeg?(s.p===3?oldLeg.depart:oldLeg.arrival):[780,660,720,600][day],finish=oldLeg?oldLeg.end:start+60
+let positions=Array.from({length:other.length+1},(_,j)=>j).filter(j=>j<other.length||!isEnd(other.at(-1)))
+show(i===-1?'Add stop':'Edit stop',`<div class=destinationEditor><strong>Destination</strong>
+${mapBox(s.p,i,true)}
+<label>Saved places<select name=p id=dest required onchange="customFields();refreshPicker()"><option value="" disabled ${i===-1?'selected':''}>Search above or choose a stop</option>${places.map((p,j)=>`<option value="${j}" ${i>=0&&s.p===j?'selected':''}>${esc(p[0])}</option>`).join('')}<option value="-1">Custom destination…</option></select></label>
+<div id=custom hidden><div class=row><label>Place name<input name=place maxlength=80></label><label>Area<input name=area maxlength=50></label></div><div class=row><label>Latitude<input type=number name=lat step=any min=1 max=7></label><label>Longitude<input type=number name=lng step=any min=99 max=105></label></div><label>Parking notes<input name=park></label></div></div>
+<label>Activity<input name=n maxlength=80 value="${esc(s.n)}" placeholder="Use destination name" ${fixed||isEnd(s)?'readonly':''}></label>
+${isEnd(s)?returnFields(s,i):!fixed?`<div class="row timePair"><label>Start<input type=time name=t required value="${inputClock(start)}"></label><label>End<input type=time name=finish required value="${inputClock(finish)}"></label></div><small id=timeHint></small>`:`<p>${s.t?time(s.t)+' · Fixed time':'Automatic return time'}</p>`}
+<label>Notes<input name=note value="${esc(s.note)}"></label>${i>=0?`<button type=button class="red outline full" onclick="removeStop(${i})">${I('trash')} Delete stop</button>`:''}`,v=>{
+let next={...s,note:v.note}
+if(!fixed&&!isEnd(s))next.lock=0
+if(isEnd(s)){
+next.returnMode=v.mode
+next.returnTarget=v.target?Number(v.offset)+Number(v.target.slice(0,2))*60+Number(v.target.slice(3)):null
+if(s.returnTarget==null&&v.mode==='arrive'&&next.returnTarget===plans[day][i].arrival)next.returnTarget=null
+if(next.returnTarget!=null){
+let trial=plan(list.toSpliced(i,1,next),day)[i],actual=v.mode==='leave'?trial.depart:trial.arrival
+if(actual>next.returnTarget)return fail('Earliest possible '+(v.mode==='leave'?'departure':'arrival')+' is '+time(actual)+' on '+(5+day+Math.floor(actual/1440))+' Jan. Shorten the previous stop or choose a later time.')
+}
+}else if(!fixed){
+const from=parseClock(v.t),to=parseClock(v.finish),length=(to-from+1440)%1440
+if(!length||length>720)return fail('Choose an end within 12 hours of the start. Earlier clock times count as the next day.')
+if(!oldLeg||inputClock(start)!==v.t||inputClock(finish)!==v.finish||s.p!==+v.p){
+ next.t=from+(start>=1440&&from<720?1440:0);next.d=length;delete next.tripSpan
+ if(+v.p===3)next.tripSpan=length
+}
+}
+let p=+v.p
+if(p===-1){if(!v.place.trim()||!v.area.trim())return fail('Enter a name and area.')
+p=places.length;places.push([v.place,v.area,+v.lat,+v.lng,v.park||'Check nearby parking in Maps.'])}
+next.p=p;next.n=v.n.trim()&&!(s.p!==p&&v.n===s.n&&s.n===places[s.p][0])?v.n.trim():places[p][0]
+if(isEnd(s)&&s.n==='Back to '+places[s.p][0])next.n='Back to '+places[p][0]
+if(!s.lock&&p!==s.p&&places[p][0]!==places[s.p][0]){next.k=p===3?'moon':'pin'}
+const target=positions.find(j=>other[j]&&!isEnd(other[j])&&other[j].t>next.t)
+const insert=i>=0?i:(target??positions.at(-1))
+let best=other.toSpliced(insert,0,next)
+if(!accept(best)){if(+v.p===-1)places.pop();return false}
+if(+v.p===-1)state.extra.push(places[p])
+})
+ customFields()
+ if(choice)fillPlace(choice)
+ mountMap(modal.querySelector('.mapbox'))
+ modal.querySelector('form button.full.solid').textContent=i<0?'Add stop':'Save changes'
+
+if($('timeHint')){
+ const f=modal.querySelector('form').elements
+ const hint=()=>{$('timeHint').textContent=[f.p?.value==='3'?'Start is the departure for Genting.':'',f.finish.value<f.t.value?'Ends the next day.':''].join(' ')}
+ f.t.oninput=f.finish.oninput=hint;hint()
+}
+}
+function inputClock(m){return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function parseClock(v){let [h,m]=v.split(':').map(Number);return h*60+m}
+function customFields(){let on=$('dest').value==='-1';$('custom').hidden=!on;$('custom').querySelectorAll('input').forEach(el=>{el.disabled=!on;el.required=on&&el.name!=='park'});modal.querySelector('[name=finish]')?.oninput?.()}
+function fail(t){if(modal.open)$('err').textContent=t;else announceMove(t);return false}
+function score(a){let r=plan(a,day);return r.reduce((v,s)=>v+s.kms*4+(s.t?((s.p===3?s.depart:s.arrival)-s.t)*3:0),0)+r.at(-1).arrival}
+function accept(a){
+let old=state.days[day];state.days[day]=a;calc()
+let end=plans[day].at(-1)?.arrival||0
+let msg=day===3&&end>720?'This would miss the noon return. Choose an earlier or shorter stop.':day<3&&end>1440+plans[day+1][0]?.depart||day>0&&plans[day-1].at(-1)?.arrival>1440+plans[day][0]?.depart?'This overlaps the next itinerary. Adjust the times.':''
+if(msg){state.days[day]=old;calc();return fail(msg)}return true}
+let deleted=[],undoTimer
+function updateUndo(){
+let bar=$('undoBar'),last=deleted.at(-1)
+clearTimeout(undoTimer)
+bar.hidden=!last
+if(!last){bar.innerHTML='';return}
+bar.innerHTML=`<span>Deleted <b>${esc(last.stop.n)}</b> · ${5+last.day} Jan</span><button type=button onclick="restoreStop()">Undo</button><button class=icon type=button aria-label="Dismiss" onclick="clearUndo()">${I('x')}</button>`
+undoTimer=setTimeout(clearUndo,20000)
+}
+function clearUndo(){deleted=[];updateUndo()}
+function removeStop(i){
+let list=state.days[day]
+if(!list[i])return
+let [stop]=list.splice(i,1)
+deleted.push({stop,day,i})
+if(modal.open)dismissEditor()
+save();updateUndo()
+}
+function restoreStop(){
+let action=deleted.pop()
+if(!action)return
+day=action.day
+state.days[day].splice(action.i,0,action.stop)
+save();updateUndo()
+}
+function optimize(){
+let a=state.days[day].slice(),best=a,km0=plans[day].reduce((v,s)=>v+s.kms,0)
+for(let i=0;i<a.length;i++)for(let j=0;j<a.length;j++){
+if(a[i].lock||a[j].lock||a[i].t)continue
+let b=a.toSpliced(i,1).toSpliced(j,0,a[i])
+if(score(b)<score(best)&&plan(b,day).reduce((v,s)=>v+s.kms,0)<km0)best=b}
+let improved=best!==a
+show('Route review',`<p class=note>${improved?'Shorter option · '+fmtKm(plan(best,day).reduce((v,s)=>v+s.kms,0))+' km est.':'No shorter move found. Clear a stop’s earliest start to let it move around timed activities.'}</p><p>${best.map(s=>esc(s.n)).join(' · ')}</p>`,()=>accept(best))
+modal.querySelector('form button').textContent=improved?'Apply route':'Done'}
+
+let lifting=false,deferredRender=false
+const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+const gripIcon='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">'+[5,12,19].map(y=>'<circle cx="8" cy="'+y+'" r="2"/><circle cx="16" cy="'+y+'" r="2"/>').join('')+'</svg>'
+const chevron='<svg class="foldIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+function tripCard(s,mapPage){
+ const canMove=movable(s)&&state.days[day].filter(movable).length>1
+ const spot=esc(places[s.p][0]),name=esc(s.n)
+ const late=s.returnTarget!=null&&isEnd(s)&&s.returnTarget<(s.returnMode==='leave'?s.depart:s.arrival)
+ const travel=s.m?(s.foot?'Walk':s.beforePickup?'Before pickup':s.kms+' km'+(s.google?'':' est.'))+' · '+dur(s.m):''
+ return `<article class="tripItem" data-index="${s.i}" data-move="${canMove}">
+ <div class=when><div class=markers>${canMove?`<button type=button class=grip title="Drag to move or tap for options" aria-label="Move ${name}" aria-expanded=false>${gripIcon}</button>`:''}<span class=stepNo>${s.i+1}</span></div>
+ <time>${stopTime(s)}</time><div class=stem></div></div>
+ <div class=cardBody><div class=cardIntro><div class=stopText><strong><i class="badge ${s.k}">${I(s.k)}</i><span>${mapPage?spot:name}</span></strong>${spot!==name?`<p>${mapPage?name:spot}</p>`:''}</div>${editBtn(s)}</div>
+ ${travel?`<small class=journey>${I(s.foot?'pin':'car')}${travel}</small>`:''}
+ ${late?'<p class=danger>Past the chosen return time</p>':''}
+ <div class=detailButtons><button type=button class=detailsToggle aria-expanded=false aria-controls="info-${s.i}">Details ${chevron}</button>${mapPage?`<button type=button class=locate onclick="focusDayStop(${s.i})">${I('pin')} Locate</button>`:''}</div>
+ <div class=extraInfo id="info-${s.i}" hidden>${detailsFor(s,true)}
+ ${s.m?field('Travel',mapClock(s.depart)+' departure · '+mapClock(s.arrival)+' arrival'+(s.kms?' · Rental day '+(s.win+1):'')):''}
+ <a target=_blank rel=noopener href="${s.m?maps(s):openPlace(s.p)}">${I('pin')} Google Maps</a></div></div>
+ <div class=moreMap hidden>${mapBox(s.p,s.i)}</div></article>`
+}
+function announceMove(text){
+ let notice=$('moveNotice')
+ if(!notice){notice=document.createElement('div');notice.id='moveNotice';notice.setAttribute('role','status');document.body.append(notice)}
+ notice.textContent=text;notice.hidden=false;clearTimeout(notice.timer);notice.timer=setTimeout(()=>notice.hidden=true,4000)
+}
+function reorderNow(from,to){
+ const list=state.days[day]
+ if(from===to||!list[to]||!movable(list[from])||!movable(list[to]))return
+ const slots=list.filter(movable).map(s=>s.t)
+ const moved=list.slice()
+ moved.splice(to,0,...moved.splice(from,1))
+ let n=0
+ const draft=moved.map(s=>{
+  if(!movable(s))return s
+  const t=slots[n++]
+  return isPickup(s)?s:{...s,lock:0,t}
+ })
+ if(!accept(draft))return
+ save()
+ const node=document.querySelector('.tripItem[data-index="'+to+'"]')
+ node?.querySelector('.grip')?.focus({preventScroll:true})
+ node?.scrollIntoView({block:'nearest',behavior:reduceMotion()?'instant':'smooth'})
+ node?.classList.add('landed')
+}
+function toggleMoves(row){
+ const open=row.querySelector('.moveOptions')
+ closeMoves()
+ if(open)return
+ const i=Number(row.dataset.index),list=state.days[day]
+ const pop=document.createElement('div');pop.className='moveOptions'
+ row.querySelector('.grip').setAttribute('aria-expanded','true')
+ for(const dir of [-1,1]){
+ const b=document.createElement('button');b.type='button';b.innerHTML=chevron+(dir<0?'Move up':'Move down')
+ b.disabled=!list[i+dir]||!movable(list[i+dir])
+ b.onclick=()=>{closeMoves();reorderNow(i,i+dir)}
+ pop.append(b)
+ }
+ row.append(pop)
+}
+function closeMoves(){document.querySelectorAll('.moveOptions').forEach(p=>{p.parentElement.querySelector('.grip').setAttribute('aria-expanded','false');p.remove()})}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.moveOptions,.grip'))closeMoves()})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMoves()})
+function wireCards(){
+ document.querySelectorAll('.tripItem').forEach(row=>{
+  const trigger=row.querySelector('.detailsToggle'),info=row.querySelector('.extraInfo'),extra=row.querySelector('.moreMap')
+  trigger.onclick=()=>{
+    const open=info.hidden;trigger.setAttribute('aria-expanded',open)
+    info.hidden=extra.hidden=!open
+    if(open&&!reduceMotion())info.animate([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'none'}],{duration:230})
+  }
+  const grip=row.querySelector('.grip')
+  if(!grip)return
+  grip.onclick=()=>toggleMoves(row)
+  grip.onkeydown=e=>{
+   if(!['ArrowUp','ArrowDown'].includes(e.key))return
+   e.preventDefault();const i=+row.dataset.index;reorderNow(i,i+(e.key==='ArrowUp'?-1:1))
+  }
+  grip.onpointerdown=e=>liftCard(e,row,grip)
+ })
+}
+function liftCard(e,row,grip){
+ if(lifting||!e.isPrimary||e.button!==0)return
+ const from=+row.dataset.index,start=e.clientY,rect=row.getBoundingClientRect(),parent=row.parentElement
+ const rows=Array.from(parent.querySelectorAll('.tripItem[data-move=true]'))
+ const offset=start-rect.top
+ let y=start,to=from,drag=false,ghost,raf
+ lifting=true
+ grip.setPointerCapture(e.pointerId)
+ row.classList.add('held')
+ function place(){
+  const top=Math.max(0,Math.min(innerHeight-50,y-offset))
+  ghost.style.top=top+'px'
+  let pos=y-parent.getBoundingClientRect().top,dist=Infinity
+  rows.forEach(r=>{
+   const mid=r.offsetTop+r.offsetHeight/2,d=Math.abs(pos-mid)
+   if(d<dist){dist=d;to=+r.dataset.index}
+  })
+  rows.forEach(r=>{
+   let j=+r.dataset.index,delta=j>from&&j<=to?-row.offsetHeight:j<from&&j>=to?row.offsetHeight:0
+   r.style.transform=delta?'translateY('+delta+'px)':''
+  })
+ }
+ function run(){
+   if(!row.isConnected||!drag)return
+   const edge=94
+   if(y<edge||y>innerHeight-edge)window.scrollBy(0,y<edge?-12:12)
+   place();raf=requestAnimationFrame(run)
+ }
+ grip.onpointermove=ev=>{
+  y=ev.clientY
+  if(drag||Math.abs(y-start)<5)return
+  drag=true;closeMoves()
+  ghost=document.createElement('div');ghost.className='liftPreview'
+  ghost.style.cssText='left:'+rect.left+'px;width:'+rect.width+'px'
+  const s=plans[day][from]
+  ghost.innerHTML='<span class=stepNo>'+(from+1)+'</span><i class="badge '+s.k+'">'+I(s.k)+'</i><div><strong>'+esc(s.n)+'</strong><p>'+stopTime(s)+'</p></div>'
+  document.body.append(ghost)
+  row.classList.remove('held');row.classList.add('vacant');parent.classList.add('sorting');run()
+ }
+ function finish(ev){
+  cancelAnimationFrame(raf);lifting=false
+  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=grip.onpointermove=null
+  ghost?.remove()
+  row.classList.remove('held','vacant');parent.classList.remove('sorting')
+  rows.forEach(r=>r.style.transform='')
+  if(drag){
+    const old=grip.onclick;grip.onclick=null;setTimeout(()=>grip.onclick=old,60)
+    if(ev.type==='pointerup')reorderNow(from,to)
+  }
+  if(deferredRender){deferredRender=false;render()}
+ }
+ grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=finish
+}
+render()
