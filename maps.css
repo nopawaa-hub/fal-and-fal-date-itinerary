@@ -457,3 +457,8 @@ body .mapbody .pickerFrame .mapview{height:clamp(325px,49dvh,480px)}
 .expense svg{width:16px;height:16px;flex:none}
 .expense strong{white-space:nowrap}
 .whole .surface .daypin{left:0;top:0}
+.view2>.dateFuel{margin-top:16px;background:linear-gradient(120deg,#fffdf9,#fff4ec)}
+.dateFuel strong{display:block;font-size:1.42rem;color:#486b38;margin:12px 0 2px}
+.dateFuel small{display:block;margin-bottom:16px}
+@media(max-width:440px){body #nav button{padding-inline:4px;font-size:clamp(12px,3.5vw,14px);gap:4px}#nav button svg{width:16px}}
+@media(max-width:355px){#nav button svg{display:none}}
