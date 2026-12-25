@@ -153,13 +153,99 @@ async function styledMap(){
  }
  return style
 }
-function routeArrow(map){
- if(map.hasImage('fal-forward'))return
- const c=document.createElement('canvas');c.width=24;c.height=24
- const ctx=c.getContext('2d')
- ctx.strokeStyle='white';ctx.lineWidth=4;ctx.lineJoin=ctx.lineCap='round'
- ctx.beginPath();ctx.moveTo(7,4);ctx.lineTo(16,12);ctx.lineTo(7,20);ctx.stroke()
- map.addImage('fal-forward',ctx.getImageData(0,0,24,24),{pixelRatio:2})
+// Screen-space distances keep the flow speed consistent across zoom levels.
+function routeFlow(map,features){
+ if(!features.length)return
+ const host=map.getCanvasContainer(),overlay=document.createElement('canvas')
+ const ctx=overlay.getContext('2d')
+ if(!ctx)return
+ overlay.setAttribute('aria-hidden','true')
+ overlay.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
+ host.append(overlay)
+ const motion=matchMedia('(prefers-reduced-motion: reduce)')
+ let frame=0,visible=true,elapsed=0,last=0,segments=[],width,height
+ function projectFlow(){
+  const ratio=Math.min(2,window.devicePixelRatio||1)
+  width=host.clientWidth;height=host.clientHeight
+  if(overlay.width!==Math.round(width*ratio)||overlay.height!==Math.round(height*ratio)){
+   overlay.width=Math.round(width*ratio);overlay.height=Math.round(height*ratio)
+   ctx.setTransform(ratio,0,0,ratio,0,0)
+  }
+  segments=[]
+  let distance=0
+  for(const feature of features){
+   let prev
+   for(const coord of feature.geometry.coordinates){
+    const point=map.project(coord)
+    if(prev){
+     const dx=point.x-prev.x,dy=point.y-prev.y,len=Math.hypot(dx,dy)
+     if(len>0){
+      // Clip work to the viewport without resetting the travelling phase.
+      let lo=0,hi=1
+      for(const [v,d,max] of [[prev.x,dx,width],[prev.y,dy,height]]){
+       if(!d){if(v< -12||v>max+12)hi=-1;continue}
+       const a=(-12-v)/d,b=(max+12-v)/d
+       lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
+      }
+      if(hi>lo)segments.push({x:prev.x+lo*dx,y:prev.y+lo*dy,u:dx/len,v:dy/len,start:distance+lo*len,end:distance+hi*len,ink:feature.properties.ink})
+      distance+=len
+     }
+    }
+    prev=point
+   }
+  }
+  paint()
+ }
+ function paint(){
+  ctx.clearRect(0,0,width,height)
+  const wave=elapsed*36,arrow=elapsed*30
+  ctx.lineCap='round';ctx.lineJoin='round'
+  for(const {x,y,u,v,start,end} of segments){
+   ctx.lineWidth=5.6
+   ctx.strokeStyle='#fff'
+   for(let d=start;d<end;d+=3){
+    const pulse=(1+Math.cos((d-wave)*Math.PI/66))/2
+    ctx.globalAlpha=.25*pulse*pulse*pulse
+    if(ctx.globalAlpha<.012)continue
+    const a=d-start,b=Math.min(d+3,end)-start
+    ctx.beginPath();ctx.moveTo(x+a*u,y+a*v);ctx.lineTo(x+b*u,y+b*v);ctx.stroke()
+   }
+  }
+  ctx.globalAlpha=1
+  for(const {x,y,u,v,start,end,ink} of segments){
+   for(let d=arrow+32+72*Math.ceil((start-arrow-32)/72);d<end;d+=72){
+    const cx=x+(d-start)*u,cy=y+(d-start)*v
+    ctx.beginPath();ctx.moveTo(cx-3*u+4*v,cy-3*v-4*u);ctx.lineTo(cx+2*u,cy+2*v);ctx.lineTo(cx-3*u-4*v,cy-3*v+4*u)
+    ctx.strokeStyle=ink;ctx.lineWidth=4;ctx.stroke()
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()
+   }
+  }
+ }
+ function tick(now){
+  if(!last)last=now
+  if(now-last>=30){elapsed+=Math.min(now-last,80)/1000;last=now;paint()}
+  frame=requestAnimationFrame(tick)
+ }
+ function refresh(){
+  cancelAnimationFrame(frame);last=0
+  if(!visible||document.hidden)return
+  projectFlow()
+  if(!motion.matches&&!document.body.classList.contains('still'))frame=requestAnimationFrame(tick)
+ }
+ const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;refresh()})
+ observer.observe(host)
+ const prefs=new MutationObserver(refresh)
+ prefs.observe(document.body,{attributes:true,attributeFilter:['class']})
+ motion.addEventListener('change',refresh)
+ document.addEventListener('visibilitychange',refresh)
+ map.on('move',projectFlow);map.on('resize',projectFlow)
+ map.once('remove',()=>{
+  cancelAnimationFrame(frame);observer.disconnect();prefs.disconnect()
+  motion.removeEventListener('change',refresh)
+  document.removeEventListener('visibilitychange',refresh)
+  overlay.remove()
+ })
+ refresh()
 }
 async function createMap(container,center,zoom=14){
  const [maplibre,style]=await Promise.all([loadMapLibre(),styledMap()])
@@ -612,14 +698,14 @@ async function start(){
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
  function drawRoutes(){
  if(!map.isStyleLoaded()||map.getSource('day-route'))return
- map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features}})
+ map.addSource('day-route',{type:'geojson',tolerance:0,data:{type:'FeatureCollection',features}})
  map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff7fa','line-width':9}})
  map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','ink'],'line-width':6.5}})
- routeArrow(map)
- map.addLayer({id:'day-route-direction',source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-size':0.8,'icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
+
  }
  map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
+ routeFlow(map,features)
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
  msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
