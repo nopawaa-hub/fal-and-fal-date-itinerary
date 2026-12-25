@@ -1,65 +1,82 @@
+// TomTom provides tiles, search and route calculations; MapLibre only renders them.
 let satellite=localStorage.getItem('klLayer')==='hybrid'
-function mapLayers(){
-return `<div class=mapLayers role=group aria-label="Map view"><button type=button aria-pressed="${!satellite}" onclick="setLayer(false)">Map</button><button type=button aria-pressed="${satellite}" onclick="setLayer(true)">Satellite</button></div>`
-}
+const keyName='kl-tomtom-browser-key', usageKey='kl-tomtom-usage-v1'
+try{for(const k of ['kl-google-browser-key','kl-demo-usage-v1','kl-demo-blocks'])localStorage.removeItem(k)}catch{}
+let mapLibrary, providerFailures={}
+function mapLayers(){return `<div class=mapLayers role=group aria-label="Map view"><button type=button aria-pressed="${!satellite}" onclick="setLayer(false)">Map</button><button type=button aria-pressed="${satellite}" onclick="setLayer(true)">Satellite</button></div>`}
 function setLayer(on){
-if(satellite===on)return
-satellite=on
-try{localStorage.setItem('klLayer',on?'hybrid':'roadmap')}catch{}
-document.querySelectorAll('.mapLayers').forEach(group=>{
-group.firstElementChild.setAttribute('aria-pressed',String(!on))
-group.lastElementChild.setAttribute('aria-pressed',String(on))
-})
-document.querySelectorAll('.mapview,.surface').forEach(view=>{
-if(view.swapLayer){view.swapLayer();return}
-const frame=view.querySelector(':scope > iframe')
-if(frame){let url=new URL(frame.src);url.searchParams.set('t',on?'h':'m');frame.src=url.href}
-else view.klMap?.setMapTypeId(on?'hybrid':'roadmap')
-})
+ if(satellite===on)return
+ satellite=on;localStorage.setItem('klLayer',on?'hybrid':'roadmap')
+ document.querySelectorAll('.mapLayers').forEach(g=>{g.firstElementChild.setAttribute('aria-pressed',String(!on));g.lastElementChild.setAttribute('aria-pressed',String(on))})
+ document.querySelectorAll('.mapview,.surface').forEach(v=>v.swapLayer?.())
 }
-const keyName='kl-google-browser-key'
-let googleLoad,authFailed=false
-// Count only requests initiated by this browser; Google's own quotas remain authoritative.
-const demoLimit=90, demoWindow=86400000, usageKey='kl-demo-usage-v1'
-let googleFailures={}
-try{const blocked=JSON.parse(localStorage.getItem('kl-demo-blocks')||'{}');for(const [api,v] of Object.entries(blocked))if(v.until>Date.now())googleFailures[api]=v.message}catch{}
-function usage(){
- try{return JSON.parse(localStorage.getItem(usageKey)||'{}')||{}}catch{return {}}
-}
-function recent(api){
- const v=usage()[api]
- return Array.isArray(v)?v.filter(t=>Number.isFinite(t)&&t>Date.now()-demoWindow):[]
-}
-function googleIssue(api,error,status=0){
- const raw=String(error?.code||error?.status||'')+' '+String(error?.message||error||'')
- let message,blocked=false
- if(status===429||/RESOURCE_EXHAUSTED|quota|OVER_QUERY_LIMIT|limit exceeded/i.test(raw)){message=api+' quota reached (Google may reset the demo limit the next day).';blocked=true}
- else if(status===401||status===403||/PERMISSION_DENIED|REQUEST_DENIED|UNAUTHENTICATED|API_KEY|ApiTargetBlocked|RefererNotAllowed|InvalidKey|BillingNotEnabled|not authorized/i.test(raw)){message=api+' access denied. Check the demo key, supported API and website restrictions.';blocked=true}
- else if(status===400||/INVALID_ARGUMENT/i.test(raw)){message=api+' rejected the request (invalid argument).'}
- else if(/timeout|timed out|network|fetch|abort/i.test(raw)){message=api+' connection timed out or failed.'}
- else message=api+' unavailable.'
- const code=raw.match(/\b(?:[A-Za-z]+MapError|API_KEY_[A-Z_]+|RESOURCE_EXHAUSTED|PERMISSION_DENIED|UNAUTHENTICATED|INVALID_ARGUMENT|REQUEST_DENIED|OVER_QUERY_LIMIT)\b/)?.[0]
- if(code)message+=' ['+code+']'
- else if(status)message+=' [HTTP '+status+']'
- if(blocked){
- googleFailures[api]=message
- if(status===429||/RESOURCE_EXHAUSTED|quota|OVER_QUERY_LIMIT/i.test(raw)){
-  try{const saved=JSON.parse(localStorage.getItem('kl-demo-blocks')||'{}');saved[api]={message,until:Date.now()+demoWindow};localStorage.setItem('kl-demo-blocks',JSON.stringify(saved))}catch{}
- }
-}
- return message
-}
+function localUsage(){try{return JSON.parse(localStorage.getItem(usageKey)||'{}')}catch{return {}}}
+function usageMonth(){return new Date().toISOString().slice(0,7)}
+function count(api){const u=localUsage();return u.month===usageMonth()?Number(u[api]||0):0}
+const limits={Search:2250,Routes:18000,Tiles:180000}
 function takeRequest(api){
- if(googleFailures[api])throw Error(googleFailures[api])
- const list=recent(api)
- if(list.length>=demoLimit)throw Error(api+' local request budget reached (90 in the last 24 hours).')
- const u=usage();u[api]=[...list,Date.now()]
- try{localStorage.setItem(usageKey,JSON.stringify(u))}catch{}
+ if(!localStorage.getItem(keyName))throw Error('Set up your TomTom key in Settings.')
+ if(providerFailures[api])throw Error(providerFailures[api])
+ if(count(api)>=limits[api]){providerFailures[api]='Local '+api+' request budget reached this month.';throw Error(providerFailures[api])}
+ let u=localUsage();if(u.month!==usageMonth())u={month:usageMonth()}
+ u[api]=(u[api]||0)+1;localStorage.setItem(usageKey,JSON.stringify(u))
+}
+function issue(api,status){
+ let e=api+' request failed'+(status?' (HTTP '+status+')':'')
+ if(status===401||status===403)e=api+' access denied ('+status+'). Check the key and allowed domain.'
+ if(status===429)e=api+' limit reached (429). Check TomTom Analytics before retrying.'
+ if(status===401||status===403||status===429)providerFailures[api]=e
+ return e
 }
 function manualSearch(){return localStorage.getItem('klManual')!=='0'}
-function keySettings(){return `<details><summary>Google Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>Use a <a href="https://developers.google.com/maps/demo-key" target="_blank" rel="noopener">free Maps Demo Key</a> for testing and prototyping. No billing setup is required for supported features. Google allows 100 requests per API per day; this planner uses a conservative local budget of 90 requests per API in 24 hours.</p><p>Browser request counts (approximate): ${['Maps JavaScript','Places','Routes'].map(api=>api+' '+recent(api).length+'/'+demoLimit).join(' · ')}.</p>${Object.values(googleFailures).map(e=>'<p class="note">'+esc(e)+'</p>').join('')}<p>For a restricted key, allow this website origin and the Maps JavaScript, Places (New), and Routes APIs.</p><code style="overflow-wrap:anywhere;user-select:all">${esc(location.origin)}/*</code><label>Google Maps browser key<input type=password name=mapsKey autocomplete=off placeholder="Paste demo key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox style="width:auto" name=clearKey> Remove saved key</label>':''}<label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search Google when I press Search</label><p>Saved destinations always appear as you type. Automatic Google search uses more of your free quota. The key stays in this browser. No billing is enabled by this site.</p><a href="https://developers.google.com/maps/documentation/javascript/error-messages" target="_blank" rel="noopener">Google error reference</a></details>`}
+function keySettings(){return `<details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>One TomTom Freemium key powers maps, satellite, search and road routes. MapLibre renders the interactive map. No paid billing is required.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="Paste your TomTom API key"></label>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}. These are local safeguards, not official account usage.</p><p>Restrict your key to the site's domain if supported. Your key is stored in this browser only.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}</details>`}
 function storeKey(v){localStorage.setItem('klManual',v.manual?'1':'0');if(v.clearKey)localStorage.removeItem(keyName);else if(v.mapsKey.trim())localStorage.setItem(keyName,v.mapsKey.trim());else return;setTimeout(()=>location.reload(),150)}
+// These are external navigation URLs, never API calls or embedded map requests.
 function openPlace(p){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(destination(p))}
+function loadMapLibre(){
+ if(!mapLibrary){
+ const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css';document.head.append(css)
+ mapLibrary=import('https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs').catch(()=>{mapLibrary=null;throw Error('MapLibre could not load. Check your connection.')})
+ }
+ return mapLibrary
+}
+function tileStyle(){
+ const key=encodeURIComponent(localStorage.getItem(keyName)||'')
+ const base='https://api.tomtom.com/maps/orbis/display/'
+ const tiles=satellite?base+'satellite/tile/{z}/{x}/{y}?apiVersion=2&key='+key:base+'raster/tile/{z}/{x}/{y}?apiVersion=2&style=street-light&tileSize=256&key='+key
+ return {version:8,sources:{basemap:{type:'raster',tiles:[tiles],tileSize:256,maxzoom:satellite?19:22,attribution:'© <a href="https://www.tomtom.com/" target="_blank" rel="noopener">TomTom</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'+(satellite?' · Vantor':'')}},layers:[{id:'basemap',type:'raster',source:'basemap'}]}
+}
+async function createMap(container,center,zoom=14){
+ const maplibre=await loadMapLibre()
+ if(!container.isConnected)throw Error('Map closed')
+ const map=new maplibre.Map({container,style:tileStyle(),center:[center.lng,center.lat],zoom,attributionControl:true,maxZoom:20,transformRequest:(url,type)=>{
+ if(type==='Tile'&&url.startsWith('https://api.tomtom.com/'))takeRequest('Tiles')
+ return {url}
+ }})
+ map.addControl(new maplibre.NavigationControl({showCompass:false}),'top-right')
+ return {map,maplibre}
+}
+async function searchPlaces(q,typeahead=false,center={lat:3.139,lng:101.687}){
+ takeRequest('Search')
+ const params=new URLSearchParams({key:localStorage.getItem(keyName),countrySet:'MY',limit:'8',lat:String(center.lat),lon:String(center.lng),typeahead:String(typeahead)})
+ const res=await fetch('https://api.tomtom.com/search/2/search/'+encodeURIComponent(q)+'.json?'+params,{signal:AbortSignal.timeout(12000),cache:'no-store'})
+ if(!res.ok)throw Error(issue('Search',res.status))
+ const data=await res.json()
+ return (data.results||[]).filter(r=>Number.isFinite(r.position?.lat)&&Number.isFinite(r.position?.lon)).map(r=>({lookup:true,name:r.poi?.name||r.address?.freeformAddress||q,address:r.address?.freeformAddress,area:r.address?.municipality||r.address?.municipalitySubdivision||'Kuala Lumpur',lat:r.position.lat,lng:r.position.lon}))
+}
+function settingsLink(container){const b=document.createElement('button');b.type='button';b.className='outline';b.textContent='TomTom settings';b.onclick=()=>{if(modal.open){modal.close();modal.classList.remove('closing');modal.inert=false}settings();modal.querySelector('details').open=true};container.append(b)}
+async function pickerMap(view,center,select,status){
+ const {map,maplibre}=await createMap(view,center,15)
+ let marker=new maplibre.Marker({color:'#4a713a',draggable:true}).setLngLat([center.lng,center.lat]).addTo(map)
+ const point=ll=>({lat:ll.lat,lng:ll.lng,adjust:true,name:'Dropped pin'})
+ marker.on('dragend',()=>select(point(marker.getLngLat())))
+ map.on('click',e=>select(point(e.lngLat)))
+ view.swapLayer=()=>map.setStyle(tileStyle())
+ map.on('error',e=>{if(view.isConnected)status.textContent=providerFailures.Tiles||'Map tiles unavailable. Check the TomTom key or connection. Search and coordinates still work.'})
+ const dialog=view.closest('dialog');let cleaned=false;const release=()=>{if(cleaned)return;cleaned=true;observer.disconnect();dialog?.removeEventListener('close',release);map.remove()};const observer=new MutationObserver(()=>{if(!view.isConnected)release()});dialog?.addEventListener('close',release,{once:true})
+ observer.observe(document.body,{subtree:true,childList:true})
+ return {pin(pt){if(Number.isFinite(pt.lat)&&Number.isFinite(pt.lng)){marker.setLngLat([pt.lng,pt.lat]);map.easeTo({center:[pt.lng,pt.lat],duration:reduceMotion()?0:450})}},map}
+}
 function mapBox(p,i,editor=false,j=day){
  const attrs=`class=mapbox data-day="${j}" data-p="${p}" data-i="${i}" data-editor="${editor}"`
  return editor?`<section ${attrs}><div class=mapbody></div></section>`:`<details ${attrs} ontoggle="if(this.open)mountMap(this)"><summary>${I('pin')} Map & search ${chevron}</summary><div class=mapbody></div></details>`
@@ -71,62 +88,28 @@ function refreshPicker(){
 }
 function fillPlace(c){
  const f=modal.querySelector('form').elements
- f.p.form.googleChoice=c.googleId?{id:c.googleId,until:c.googleUntil||Date.now()+29*86400000}:null
+ f.p.form.lookupChoice=c.lookup?{until:Date.now()+29*86400000}:null
  if(c.id!==undefined){f.p.value=c.id;customFields()}
- else{f.p.value=-1;customFields();f.place.value=c.googleId?'':c.name;f.place.placeholder=c.googleId?'Your label for this destination':'';f.area.value=c.googleId?'Kuala Lumpur':c.area||'Kuala Lumpur';f.lat.value=c.lat.toFixed(6);f.lng.value=c.lng.toFixed(6);f.park.value=c.park||''}
+ else{f.p.value=-1;customFields();f.place.value=c.name;f.place.placeholder='';f.area.value=c.area||'Kuala Lumpur';f.lat.value=c.lat.toFixed(6);f.lng.value=c.lng.toFixed(6);f.park.value=c.park||''}
 }
-function loadGoogle(){
-if(authFailed)return Promise.reject(Error(googleFailures['Maps JavaScript']))
-if(googleLoad)return googleLoad
-googleLoad=new Promise((resolve,reject)=>{
-let script=document.createElement('script')
-window.startKLMaps=()=>resolve(window.google.maps)
-window.gm_authFailure=()=>{authFailed=true;googleFailures['Maps JavaScript']='Google Maps authentication failed. Google does not expose the exact reason here; check the browser console for the Google MapError code. Check quota, key and allowed website.';window.dispatchEvent(new Event('mapautherror'));document.querySelectorAll('.mapbox').forEach(box=>box.onMapFailure?.());reject(Error(googleFailures['Maps JavaScript']))}
-script.onerror=()=>reject(Error('Maps JavaScript script could not load. Check your connection.'))
-script.src='https://maps.googleapis.com/maps/api/js?loading=async&v=weekly&callback=startKLMaps&key='+encodeURIComponent(localStorage.getItem(keyName))
-document.head.append(script)
-setTimeout(()=>reject(Error('Map timed out')),12000)
-})
-return googleLoad}
-async function googleMap(view,center,select){
-const api=await loadGoogle(),{Map:GoogleMap}=await api.importLibrary('maps')
-takeRequest('Maps JavaScript')
-let map=new GoogleMap(view,{center,zoom:15,mapTypeId:satellite?'hybrid':'roadmap',mapTypeControl:false,streetViewControl:false,fullscreenControl:false,gestureHandling:'greedy'}),mark
-view.klMap=map
-let current=center
-function pin(point){
- current=point
- if(!mark){
- mark=new api.Marker({map,position:point,draggable:true,title:'Drag to adjust location'})
- mark.addListener('dragend',e=>select({name:'Dropped pin',...e.latLng.toJSON(),adjust:true}))
- }else mark.setPosition(point)
- map.panTo(point)
-}
-pin(center)
-map.addListener('click',async e=>{
-e.stop?.();let loc=e.latLng.toJSON();select({name:'Dropped pin',...loc,adjust:!e.placeId})
-if(e.placeId)try{takeRequest('Places');let {Place}=await api.importLibrary('places'),p=new Place({id:e.placeId});await p.fetchFields({fields:['displayName','location','formattedAddress']});if(current.lat===loc.lat&&current.lng===loc.lng)select(googleResult(p))}catch(error){view.closest('.mapbox').querySelector('.mapstatus').textContent=googleFailures.Places||googleIssue('Places',error)}
-})
-return {pin,async search(q){takeRequest('Places');let {Place}=await api.importLibrary('places'),r=await Place.searchByText({textQuery:q,fields:['id','displayName','formattedAddress','location'],locationBias:map.getBounds()||{center,radius:25000},region:'my',maxResultCount:8});return r.places.filter(p=>p.location).map(googleResult)}}}
-function googleResult(p){return {googleId:p.id,name:p.displayName,address:p.formattedAddress,area:p.formattedAddress?.split(',').at(-3)?.trim(),...p.location.toJSON()}}
 async function mountMap(box){
 if(box.loaded)return
 box.loaded=true
 let {p,i,editor,day:target}=box.dataset,place=places[p],body=box.querySelector('.mapbody'),isEdit=editor==='true',api,selected
-body.innerHTML=`<div class=row><input aria-label="Search places" type=search placeholder="Search places in Malaysia"><button type=button class=solid>Search</button></div><div class=hits></div><p class=mapstatus role=status>Loading map…</p>${mapLayers()}<div class=mapview></div><div class=pick></div><a target=_blank rel=noopener href="${openPlace(p)}">Open in Google Maps</a>`
+body.innerHTML=`<div class=row><input aria-label="Search places" type=search placeholder="Search places in Malaysia"><button type=button class=solid>Search</button></div><div class=hits></div><p class=mapstatus role=status>Loading TomTom map…</p>${mapLayers()}<div class=mapview></div><div class=pick></div><a target=_blank rel=noopener href="${openPlace(p)}">Open in Google Maps</a>`
 let el=q=>body.querySelector(q),input=el('input'),status=el('.mapstatus'),hits=el('.hits'),view=el('.mapview'),pick=el('.pick'),link=el('a')
-let timer,lastQuery='',pending
+let timer
 if(isEdit){
  const f=modal.querySelector('form').elements
  if(f.p.value!==''&&+f.p.value>=0){let id=+f.p.value,[name,area,lat,lng]=places[id];selected={id,name,area,lat,lng}}
  else if(f.p.value==='-1'&&f.lat.value)selected={name:f.place.value,area:f.area.value,lat:+f.lat.value,lng:+f.lng.value}
  box.pickLocation=choose
  const adjust=()=>{if(f.p.value==='-1'&&f.lat.value&&f.lng.value&&f.lat.validity.valid&&f.lng.validity.valid){selected={name:f.place.value,area:f.area.value,lat:+f.lat.value,lng:+f.lng.value};api?.pin({lat:selected.lat,lng:selected.lng})}}
- f.lat.onchange=f.lng.onchange=()=>{f.p.form.googleChoice=null;adjust()}
+ f.lat.onchange=f.lng.onchange=()=>{f.p.form.lookupChoice=null;adjust()}
 }
 function choose(c){
 if(!box.isConnected)return
-clearTimeout(timer);seq++;status.textContent='Location selected.';lastQuery=''
+clearTimeout(timer);seq++;status.textContent='Location selected.'
 if(c.adjust&&selected){
  const f=isEdit?modal.querySelector('form').elements:null
  const custom=f?.p.value==='-1'
@@ -137,7 +120,7 @@ link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(
 if(isEdit){
  fillPlace(c)
  input.value=c.name;input.blur()
- status.textContent=c.googleId?'Google place selected. Enter your own destination label to save it.':api?.preview?'Location selected.':'Selected. Drag the pin or tap the map to adjust.'
+ status.textContent=api?'Selected. Drag the pin or tap the map to adjust.':'Selected. You can adjust the coordinates.'
  pick.replaceChildren()
  if(c.id!==undefined){
   const adjust=document.createElement('button')
@@ -151,73 +134,35 @@ pick.innerHTML=`<strong>${esc(c.name)}</strong><p>${esc(c.address||[c.lat.toFixe
 function startEdit(index){day=+target;render();edit(index,selected)};pick.querySelector('button').onclick=()=>isEdit?fillPlace(selected):startEdit(+i)
 if(pick.querySelector('.outline'))pick.querySelector('.outline').onclick=()=>startEdit(-1)
 }
-function results(items){hits.replaceChildren();for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.googleId)){const credit=document.createElement('small');credit.textContent='Google Maps';credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
+function results(items){hits.replaceChildren();for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.lookup)){const credit=document.createElement('small');credit.textContent='Search data © TomTom';credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
 let seq=0
 function local(q){return places.map(([name,area,lat,lng],id)=>({name,area,lat,lng,id})).filter(c=>Number.isFinite(c.lat)&&Number.isFinite(c.lng)&&q&&(c.name+' '+c.area).toLowerCase().includes(q.toLowerCase())).slice(0,6)}
 function suggest(){
-clearTimeout(timer)
-if(api&&!api.preview&&!authFailed&&!googleFailures.Places&&recent('Places').length<demoLimit&&!manualSearch()&&input.value.trim().length>=4)timer=setTimeout(()=>{if(box.isConnected&&(isEdit||box.open)&&input.isConnected)search()},1400)
+ clearTimeout(timer)
+ if(localStorage.getItem(keyName)&&!providerFailures.Search&&!manualSearch()&&input.value.trim().length>=4)timer=setTimeout(()=>{if(box.isConnected&&(isEdit||box.open))search(true)},650)
 }
 input.oninput=()=>{seq++;pick.replaceChildren();results(local(input.value.trim()));suggest()}
 input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search()}}
-async function search(){
-clearTimeout(timer);let q=input.value.trim(),n=++seq
-if(!q)return input.focus()
-let found=local(q);results(found)
-if(!api){status.textContent='Showing saved places only. Open Google Maps for more results.';link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q+', Malaysia');return}
-status.textContent='Searching…'
-try{if(q!==lastQuery||!pending){lastQuery=q;pending=api.search(q)}let remote=await pending;if(n!==seq||!box.isConnected)return;results([...found,...remote]);if(api.preview&&!api.places){pick.replaceChildren();link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q+', Malaysia');status.textContent=found.length?'Choose a saved stop above.':'Google Maps preview only. Enable Google Maps in Settings to select new places.';return}status.textContent='Google Places connected · '+remote.length+' Google results. '+(remote.length?(api.preview?'Select a place to preview its pin.':'Select a place or tap the map.'):'Try a different name.')}
-catch(error){if(n===seq&&box.isConnected){pending=null;status.textContent=googleFailures.Places||(/local request budget/.test(String(error))?error.message:googleIssue('Places',error));link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q+', Malaysia')}}}
+async function search(typeahead=false){
+ clearTimeout(timer);const q=input.value.trim(),n=++seq
+ if(!q)return input.focus()
+ const found=local(q);results(found)
+ if(!localStorage.getItem(keyName)){status.textContent='Add a TomTom key in Settings to search online. Saved places and coordinates still work.';return}
+ status.textContent='Searching TomTom…'
+ try{
+ const center=api?.map?.getCenter()
+ const remote=await searchPlaces(q,typeahead===true,center?{lat:center.lat,lng:center.lng}:undefined)
+ if(n!==seq||!box.isConnected)return
+ results([...found,...remote]);status.textContent=remote.length?'Choose a result to pin it.':'No online results. Try another name.'
+ }catch(error){if(n===seq&&box.isConnected)status.textContent=providerFailures.Search||error.message}
+}
 el('button').onclick=search;input.onfocus=()=>input.select()
 let center=hasCoords(+p)?{lat:place[2],lng:place[3]}:{lat:3.139,lng:101.687};if(isEdit&&$('dest').value==='-1'){let f=modal.querySelector('form').elements;if(f.lat.value&&f.lng.value)center={lat:+f.lat.value,lng:+f.lng.value}}
 if(selected&&Number.isFinite(selected.lat)&&Number.isFinite(selected.lng))center={lat:selected.lat,lng:selected.lng}
 if(selected)input.value=selected.name
-function usePreview(reason){
- if(!box.isConnected||api?.preview)return
- clearTimeout(timer);seq++;pending=null
- const replacement=document.createElement('div')
- replacement.className='mapview'
- view.replaceWith(replacement);view=replacement
- const point=selected&&Number.isFinite(selected.lat)&&Number.isFinite(selected.lng)?selected:center
- api=previewPicker(view,point)
- status.textContent=reason+(api.places?' Press Search to try Google Places separately. You can also enter coordinates.':' Search saved stops or preview a place in Google Maps.')
-}
-box.onMapFailure=()=>usePreview(googleFailures['Maps JavaScript'])
-if(!localStorage.getItem(keyName)){usePreview('Google Maps preview.');return}
-if(authFailed){box.onMapFailure();return}
-try{
- const interactive=await googleMap(view,center,choose)
- if(authFailed||!box.isConnected)return
- api=interactive
- status.textContent=manualSearch()?'Tap to drop a pin or press Search.':'Type 4 letters and pause for Google suggestions, or tap to drop a pin.'
- if(!selected)suggest()
-}catch(error){usePreview(googleFailures['Maps JavaScript']||(/local request budget/.test(error.message)?error.message:'Interactive map unavailable.'))}
-}
-async function searchPlacesDirect(q){
- takeRequest('Places')
- const res=await fetch('https://places.googleapis.com/v1/places:searchText',{
- method:'POST',cache:'no-store',signal:AbortSignal.timeout(12000),
- headers:{'Content-Type':'application/json','X-Goog-Api-Key':localStorage.getItem(keyName),'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.location'},
- body:JSON.stringify({textQuery:q,regionCode:'MY',pageSize:8,locationBias:{circle:{center:{latitude:3.139,longitude:101.687},radius:40000}}})
- })
- const data=await res.json().catch(()=>({}))
- if(!res.ok){
- const error=data.error,code=error?.details?.find(d=>d.reason)?.reason||error?.status
- throw Error(googleIssue('Places',{code,message:error?.message},res.status))
- }
- return (data.places||[]).filter(p=>p.location&&p.id).map(p=>({googleId:p.id,name:p.displayName?.text||q,address:p.formattedAddress,lat:p.location.latitude,lng:p.location.longitude}))
-}
-function previewPicker(view,center){
-let frame=document.createElement('iframe')
-frame.title='Google Maps location preview'
-frame.referrerPolicy='strict-origin-when-cross-origin'
-frame.style.cssText='width:100%;height:100%;border:none;display:block'
-view.append(frame)
-function go(q){frame.src='https://maps.google.com/maps?output=embed&t='+(satellite?'h':'m')+'&z=15&q='+encodeURIComponent(q)}
-function pin(pt){go(pt.lat+','+pt.lng)}
-pin(center)
-if(localStorage.getItem(keyName))return {preview:true,places:true,pin,search:searchPlacesDirect}
-return {preview:true,pin,async search(q){go(q+', Malaysia');return []}}
+if(!localStorage.getItem(keyName)){status.textContent='Add your TomTom API key to enable live maps and destination search.';settingsLink(view);return}
+try{api=await pickerMap(view,center,choose,status);if(selected)api.pin(selected);status.textContent=manualSearch()?'Tap the map or press Search.':'Type to search or tap the map.'}
+catch(error){status.textContent=error.message;settingsLink(view)}
 }
 const pathRequests=new Map()
 function namedPoint(id){
@@ -248,14 +193,6 @@ if(ids.length>5)for(let i=0;i<ids.length-1;i+=4)links.push(link(ids.slice(i,i+5)
 for(let sec of daySections(a))if(sec.mode==='WALK')links.push(link(sec.ids,'Walking directions','walking'))
 return links.join('')
 }
-function previewURL(a){
-let names=travelList(a).map(namedPoint)
-const params=new URLSearchParams({output:'embed',t:satellite?'h':'m',hl:'en',dirflg:'d'})
-if(names.length>1){params.set('saddr',names[0]);params.set('daddr',names.slice(1).join(' to:'))}
-else params.set('q',names[0])
-return 'https://maps.google.com/maps?'+params
-}
-let numberedMode=true
 function mapClock(t){return time(t)+(t>=1440?' +1':'')}
 function departureTime(s){return isEnd(s)?s.returnMode==='leave':s.p===3}
 function forecastTime(s){return departureTime(s)?s.depart:s.arrival}
@@ -277,7 +214,7 @@ function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
 let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
-return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading Google Maps…</p>${localStorage.getItem(keyName)?`<button class="outline full" onclick="numberedMode=!numberedMode;render()">${numberedMode?'Google directions':'Show timed pins'}</button>`:''}</section>`}
+return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
 buildDayMap(box);box.selectStop(i)
@@ -304,17 +241,8 @@ return sections
 }
 const roadResults=new Map(),roadErrors=new Map()
 let roadGeneration=0,roadSignature='',loadingRoads=false
-function routeBody(section){
- const points=section.ids.map(id=>{
-   if(id<15)return {address:namedPoint(id)}
-   if(places[id][5]?.id)return {placeId:places[id][5].id}
-   const {lat,lng}=routePoint(id)
-   if(!Number.isFinite(lat)||!Number.isFinite(lng))return {address:places[id][0]+', Malaysia'}
-   return {location:{latLng:{latitude:lat,longitude:lng}}}
- })
- return JSON.stringify({origin:points[0],destination:points.at(-1),intermediates:points.slice(1,-1),travelMode:section.mode,regionCode:'MY',polylineEncoding:'GEO_JSON_LINESTRING'})
-}
-let roadQueue=Promise.resolve(), displayedRoutes=new Set()
+function routeBody(sec){return JSON.stringify({mode:sec.mode,points:sec.ids.map(routePoint)})}
+let roadQueue=Promise.resolve(),displayedRoutes=new Set()
 function fetchRoad(sec){
  const body=routeBody(sec)
  if(roadResults.has(body))return Promise.resolve(roadResults.get(body))
@@ -322,30 +250,23 @@ function fetchRoad(sec){
  if(roadErrors.has(body))return Promise.reject(Error(roadErrors.get(body)))
  const promise=roadQueue.catch(()=>{}).then(async()=>{
  if(!displayedRoutes.has(body))throw Error('Route changed')
+ if(!sec.ids.every(hasCoords))throw Error('Refresh the missing destination coordinates.')
  takeRequest('Routes')
- const response=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{
- method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':localStorage.getItem(keyName),'X-Goog-FieldMask':'routes.legs.distanceMeters,routes.legs.duration,routes.legs.startLocation,routes.legs.endLocation,routes.polyline.geoJsonLinestring'},body,cache:'no-store',signal:AbortSignal.timeout(15000)
+ const coordinates=sec.ids.map(id=>{const p=routePoint(id);return p.lat+','+p.lng}).join(':')
+ const params=new URLSearchParams({key:localStorage.getItem(keyName),travelMode:sec.mode==='WALK'?'pedestrian':'car',routeType:'fastest',traffic:sec.mode==='WALK'?'false':'true',routeRepresentation:'polyline'})
+ const res=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+coordinates+'/json?'+params,{signal:AbortSignal.timeout(15000),cache:'no-store'})
+ if(!res.ok)throw Error(issue('Routes',res.status))
+ const r=(await res.json()).routes?.[0]
+ if(!r?.legs||r.legs.length!==sec.ids.length-1)throw Error('No complete TomTom route returned.')
+ const legs=r.legs.map(l=>{
+ const meters=l.summary?.lengthInMeters,seconds=l.summary?.travelTimeInSeconds
+ if(!Number.isFinite(meters)||meters<0||!Number.isFinite(seconds)||seconds<0)throw Error('Incomplete route')
+ return {meters,seconds,start:l.points?.[0],end:l.points?.at(-1)}
  })
- if(!response.ok){
- const {error}=await response.json().catch(()=>({}))
- const reason=error?.details?.find(x=>x.reason)?.reason
- throw Error(googleIssue('Routes',{code:reason||error?.status,message:error?.message},response.status))
- }
- const route=(await response.json()).routes?.[0]
- if(!route?.legs||route.legs.length!==sec.ids.length-1)throw Error('No route returned')
- const legs=route.legs.map(l=>{
- const seconds=parseFloat(l.duration)
- if(!Number.isFinite(seconds)||!Number.isInteger(l.distanceMeters)||l.distanceMeters<0)throw Error('Incomplete route')
- return {meters:l.distanceMeters,seconds,start:l.startLocation?.latLng,end:l.endLocation?.latLng}
- })
- const coords=route.polyline?.geoJsonLinestring?.coordinates||[]
- const data={legs,path:coords.map(([lng,lat])=>({lat,lng}))}
- if(displayedRoutes.has(body))roadResults.set(body,data)
- return data
- }).catch(e=>{if(displayedRoutes.has(body))roadErrors.set(body,googleFailures.Routes||e.message);throw e}).finally(()=>pathRequests.delete(body))
- pathRequests.set(body,promise)
- roadQueue=promise.catch(()=>{}).then(()=>new Promise(r=>setTimeout(r,350)))
- return promise
+ const data={legs,path:r.legs.flatMap(l=>(l.points||[]).map(p=>({lat:p.latitude,lng:p.longitude})))}
+ if(displayedRoutes.has(body))roadResults.set(body,data);return data
+ }).catch(e=>{if(displayedRoutes.has(body))roadErrors.set(body,providerFailures.Routes||e.message);throw e}).finally(()=>pathRequests.delete(body))
+ pathRequests.set(body,promise);roadQueue=promise.catch(()=>{}).then(()=>new Promise(r=>setTimeout(r,350)));return promise
 }
 async function roadLine(sec){
  const data=await fetchRoad(sec)
@@ -374,25 +295,25 @@ function syncRoads(){
 }
 function retryRoads(){
  if(!localStorage.getItem(keyName)){settings();modal.querySelector('details').open=true;return}
- if(googleFailures.Routes||recent('Routes').length>=demoLimit){alert(googleFailures.Routes||'Local Routes request budget reached. Wait for the 24-hour window to clear.');return}
+ if(providerFailures.Routes||count('Routes')>=limits.Routes){alert(providerFailures.Routes||'Local Routes request budget reached. Wait for the monthly allowance to renew.');return}
  roadGeneration++;roadSignature=''
  for(const k of roadErrors.keys())pathRequests.delete(k)
  roadErrors.clear()
  render()
 }
 function roadStatus(a){
- const drives=a.filter(s=>s.p!==s.from&&!s.foot),verified=drives.filter(s=>s.google).length
+ const drives=a.filter(s=>s.p!==s.from&&!s.foot),verified=drives.filter(s=>s.routed).length
  if(!drives.length)return 'No driving'
- if(verified===drives.length)return 'Google Maps'
+ if(verified===drives.length)return 'TomTom'
  if(!localStorage.getItem(keyName))return 'Estimate · no Maps key'
- if(loadingRoads)return 'Estimate · checking Google'
- return verified?'Mixed · '+verified+'/'+drives.length+' Google legs':'Estimate · Google unavailable'
+ if(loadingRoads)return 'Estimate · checking TomTom'
+ return verified?'Mixed · '+verified+'/'+drives.length+' TomTom legs':'Estimate · TomTom unavailable'
 }
 function mileageSource(a){
- const all=a.flat(),fallback=all.filter(s=>s.p!==s.from&&!s.foot&&!s.google)
+ const all=a.flat(),fallback=all.filter(s=>s.p!==s.from&&!s.foot&&!s.routed)
  const error=a.flatMap(driveSections).map(sec=>roadErrors.get(routeBody(sec))).find(Boolean)
- const info=googleFailures.Routes||error||''
- return '<div class="roadStatus"><strong>'+roadStatus(all)+'</strong>'+(fallback.length&&!loadingRoads?'<p>'+esc(info)+(info?' · ':'')+fallback.length+' estimated driving legs.</p><button class="outline" onclick="retryRoads()">'+(localStorage.getItem(keyName)?'Retry Google Maps':'Set up Google Maps')+'</button>':'')+'</div>'
+ const info=providerFailures.Routes||error||''
+ return '<div class="roadStatus"><strong>'+roadStatus(all)+'</strong>'+(fallback.length&&!loadingRoads?'<p>'+esc(info)+(info?' · ':'')+fallback.length+' estimated driving legs.</p><button class="outline" onclick="retryRoads()">'+(localStorage.getItem(keyName)?'Retry TomTom':'Set up TomTom')+'</button>':'')+'</div>'
 }
 function labelPosition(w,h,x,y,width,height,occupied,points){
 let best=Infinity,position
@@ -428,7 +349,7 @@ function speechTail(rect,x,y,selected){
 function buildDayMap(box){
 if(box.selectStop||!box.isConnected)return
 const a=plans[day],sections=daySections(a),get=q=>box.querySelector(q),surface=get('.surface'),canvas=get('.canvas'),layer=get('.pinlayer'),msg=get('.mapmsg'),card=get('.focuscard')
-let selected=-1,viewer=null,project,fit,disposed=false,motion=0
+let selected=-1,viewer=null,project,fit,disposed=false
 const anchors=new Map()
 for(const sec of driveSections(a)){
  const result=roadResults.get(routeBody(sec))
@@ -469,67 +390,6 @@ lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!
 }
 leaders.innerHTML=lines
 }
-let frame,pendingFrame
-function changeFrame(url,overview=false){
- pendingFrame?.remove()
- const next=frame.cloneNode(false)
- pendingFrame=next
- next.style.opacity='0'
- next.style.pointerEvents='none'
- next.onload=()=>{
-  if(disposed||pendingFrame!==next)return
-  const old=frame
-  frame=next;pendingFrame=null
-  next.style.opacity='1';next.style.pointerEvents=''
-  if(reduceMotion())old.remove()
-  else next.animate(overview?[{opacity:0,transform:'scale(1.16)'},{opacity:1,transform:'scale(1)'}]:[{opacity:0},{opacity:1}],{duration:overview?850:460,easing:'ease-in-out'}).onfinish=()=>old.remove()
- }
- next.src=url
- surface.append(next)
-}
-function stopFlight(){cancelAnimationFrame(motion)}
-function flyTo(pt,targetZoom=16,overview=false){
- stopFlight()
- const map=viewer,center=map.getCenter(),z=map.getZoom(),projection=map.getProjection()
- if(!projection||!center||reduceMotion()){map.moveCamera({center:pt,zoom:targetZoom});return}
- const start=projection.fromLatLngToPoint(center),end=projection.fromLatLngToPoint(new google.maps.LatLng(pt))
- const dx=end.x-start.x,dy=end.y-start.y,d=Math.hypot(dx,dy)
- const low=Math.min(z,targetZoom,Math.log2(Math.min(surface.clientWidth,surface.clientHeight)*.75/Math.max(d,.00001)))
- const duration=overview?1100:Math.min(1450,640+(z+targetZoom-2*low)*66)
- const smooth=t=>t*t*(3-2*t)
- const began=performance.now()
- function tick(now){
-  if(disposed||viewer!==map)return
-  const t=Math.min(1,(now-began)/duration),f=smooth(t)
-  const zoom=overview?z+(targetZoom-z)*f:t<.45?z+(low-z)*smooth(t/.45):low+(targetZoom-low)*smooth((t-.45)/.55)
-  const pan=overview&&targetZoom<z?f*f:f
-  const center=projection.fromPointToLatLng(new google.maps.Point(start.x+dx*pan,start.y+dy*pan))
-  map.moveCamera({center,zoom})
-  if(t<1)motion=requestAnimationFrame(tick)
- }
- motion=requestAnimationFrame(tick)
-}
-canvas.addEventListener('pointerdown',stopFlight,true)
-canvas.addEventListener('wheel',stopFlight,{passive:true,capture:true})
-function fallback(reason){
-viewer=null;layer.hidden=true;canvas.hidden=true
-if(!frame){
-frame=document.createElement('iframe')
-frame.title='Google Maps directions for '+(5+day)+' January'
-frame.referrerPolicy='strict-origin-when-cross-origin'
-frame.allowFullscreen=true
-frame.src=previewURL(a);surface.append(frame)
-surface.swapLayer=()=>{const url=new URL((pendingFrame||frame).src);url.searchParams.set('t',satellite?'h':'m');changeFrame(url.href)}
-}
-msg.textContent=reason||'Google directions view. Choose Show timed pins for numbered stops.'
-if(reason&&!box.querySelector('.mapsSetup')){
- const setup=document.createElement('button')
- setup.className='outline full mapsSetup'
- setup.textContent='Google Maps settings'
- setup.onclick=()=>{settings();modal.querySelector('details').open=true}
- msg.after(setup)
-}
-}
 const note=()=>[a.some(s=>s.p===3)?'Genting shows departure time.':'',a.some(s=>s.arrival>=1440||s.end>=1440)?'+1 means the next day.':''].filter(Boolean).join(' ')
 if(note())get('.mapstats').insertAdjacentHTML('afterend','<small class="timeNote">'+note()+'</small>')
 function hideCard(){
@@ -539,78 +399,51 @@ function hideCard(){
 }
 box.addEventListener('keydown',e=>{if(e.key==='Escape'&&!card.hidden)hideCard()})
 box.selectStop=i=>{
- stopFlight()
+ viewer?.stop()
  selected=i
  box.querySelectorAll('[data-stop]').forEach(b=>{
   const on=+b.dataset.stop===i
   b.classList.toggle('active',on)
   b.setAttribute('aria-pressed',String(on))
  })
- if(i<0){hideCard();if(viewer)fit(true);if(frame){
- changeFrame(previewURL(a),true)
-}return}
+ if(i<0){hideCard();if(viewer)fit(true);return}
  const s=a[i]
  card.hidden=false
  card.innerHTML=`<div class="row between"><strong class="row"><span class=stepNo>${i+1}</span>${stopTime(s)}</strong><div class=row>${editBtn(s)}<button class=icon aria-label="Close stop details">${I('x')}</button></div></div>${field('Location','<strong>'+esc(places[s.p][0])+'</strong>')}${field('Activity',esc(s.n))}${departureTime(s)?'<small>Departure time</small>':''}${conflict(s)?'<p class=timingAlert>'+conflict(s)+'</p>':''}`
  card.querySelector('[aria-label="Close stop details"]').onclick=hideCard
  surface.style.setProperty('--cardSpace',card.offsetHeight+38+'px')
  if(!reduceMotion())card.animate([{opacity:0,transform:'translateY(14px) scale(.98)'},{opacity:1,transform:'none'}],{duration:300,easing:'cubic-bezier(.16,1,.3,1)'})
- if(viewer){layout();const pt=anchors.get(s.p)||routePoint(s.p);if(Number.isFinite(pt.lat)&&Number.isFinite(pt.lng))flyTo(pt)}
- if(frame){
-  changeFrame('https://maps.google.com/maps?output=embed&t='+(satellite?'h':'m')+'&z=16&q='+encodeURIComponent(namedPoint(s.p)))
- }
+ if(viewer){layout();const pt=anchors.get(s.p)||routePoint(s.p);if(Number.isFinite(pt.lat)&&Number.isFinite(pt.lng))viewer.flyTo({center:[pt.lng,pt.lat],zoom:16,duration:reduceMotion()?0:950})}
 }
-function authError(){if(!frame)fallback(googleFailures['Maps JavaScript']||'Google Maps authentication failed.')}
-let resize=new ResizeObserver(()=>{if(viewer){if(selected<0)fit();else layout()}})
+const resize=new ResizeObserver(()=>{if(viewer){viewer.resize();layout()}})
 resize.observe(surface)
-let cleanup=new MutationObserver(()=>{if(!box.isConnected){disposed=true;stopFlight();resize.disconnect();cleanup.disconnect();window.removeEventListener('mapautherror',authError);box.overlay?.setMap(null)}})
-cleanup.observe($('content'),{childList:true})
-if(loadingRoads&&numberedMode&&localStorage.getItem(keyName)&&!authFailed){msg.textContent='Checking Google road distances…';return}
-if(!numberedMode||!localStorage.getItem(keyName)){fallback(numberedMode?'Save a Maps key in Settings to attach times to locations.':'');return}
-if(authFailed){authError();return}
-window.addEventListener('mapautherror',authError)
+const cleanup=new MutationObserver(()=>{if(!box.isConnected){disposed=true;resize.disconnect();cleanup.disconnect();viewer?.remove()}})
+cleanup.observe($('content'),{childList:true,subtree:true})
+if(!localStorage.getItem(keyName)){msg.textContent='Add a TomTom API key to enable the live map and road calculations.';settingsLink(canvas);return}
+if(loadingRoads){msg.textContent='Calculating TomTom road distances…';return}
 async function start(){
-let api=await loadGoogle(),{Map:GMap}=await api.importLibrary('maps')
-if(disposed)return;if(authFailed){authError();return}
-let bounds=new api.LatLngBounds();points.forEach(p=>bounds.extend(p))
-takeRequest('Maps JavaScript')
-const map=new GMap(canvas,{center:points[0],isFractionalZoomEnabled:true,zoom:12,streetViewControl:false,mapTypeId:satellite?'hybrid':'roadmap',mapTypeControl:false,fullscreenControl:false,gestureHandling:'greedy',clickableIcons:false,zoomControl:true})
-viewer=map;surface.klMap=map;layer.hidden=false
-fit=(animated=false)=>{
- const projection=map.getProjection()
- if(!animated||!projection){
-  if(points.length===1){map.setCenter(points[0]);map.setZoom(15)}
-  else map.fitBounds(bounds,58)
-  return
+ const {map}=await createMap(canvas,points[0],12)
+ if(disposed){map.remove();return}
+ viewer=map;project=p=>map.project([p.lng,p.lat]);layer.hidden=false
+ const features=[]
+ const bounds=points.map(p=>[p.lng,p.lat])
+ for(const sec of sections){
+ const path=roadResults.get(routeBody(sec))?.path
+ if(path?.length>1){const coordinates=path.map(p=>[p.lng,p.lat]);bounds.push(...coordinates);features.push({type:'Feature',properties:{mode:sec.mode},geometry:{type:'LineString',coordinates}})}
  }
- const sw=projection.fromLatLngToPoint(bounds.getSouthWest()),ne=projection.fromLatLngToPoint(bounds.getNorthEast())
- const center=projection.fromPointToLatLng(new api.Point((sw.x+ne.x)/2,(sw.y+ne.y)/2))
- const w=Math.max(1,surface.clientWidth-116),h=Math.max(1,surface.clientHeight-116)
- const zoom=Math.min(15,Math.log2(Math.min(w/Math.max(.000001,ne.x-sw.x),h/Math.max(.000001,sw.y-ne.y))))
- flyTo(center.toJSON(),map.get('isFractionalZoomEnabled')?zoom:Math.floor(zoom),true)
+ const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
+ fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
+ function drawRoutes(){
+ if(!map.isStyleLoaded()||map.getSource('day-route'))return
+ map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features}})
+ map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':9}})
+ map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['match',['get','mode'],'WALK','#ad557d','#365c32'],'line-width':5}})
+ }
+ map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('resize',layout)
+ map.on('error',()=>{if(!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
+ surface.swapLayer=()=>map.setStyle(tileStyle())
+ fit();if(selected>=0)box.selectStop(selected)
+ msg.textContent=features.length===sections.length?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
 }
-class Layer extends api.OverlayView{
-onAdd(){}
-onRemove(){}
-draw(){if(viewer!==map)return;project=p=>this.getProjection().fromLatLngToContainerPixel(new api.LatLng(p));layout()}
-}
-box.overlay=new Layer();box.overlay.setMap(map)
-if(selected<0)fit();else box.selectStop(selected)
-msg.textContent='Finding roads between stops…'
-let failed=0
-await Promise.all(sections.map(async sec=>{
-let path
-try{path=await roadLine(sec)}catch{failed++;return}
-if(disposed||viewer!==map)return
-path.forEach(p=>bounds.extend(p))
-let color=sec.mode==='WALK'?'#a645a4':'#4935f5'
-new api.Polyline({map,path,strokeColor:sec.mode==='WALK'?'#5d184e':'#211197',strokeWeight:8,strokeOpacity:1,clickable:false,zIndex:1})
-new api.Polyline({map,path,strokeColor:color,strokeWeight:5,strokeOpacity:1,clickable:false,zIndex:2,icons:[{icon:{path:api.SymbolPath.FORWARD_CLOSED_ARROW,fillColor:'#fff',fillOpacity:1,strokeColor:color,strokeWeight:1,scale:2.4},offset:'50%',repeat:'115px'}]})
-}))
-if(disposed||viewer!==map)return
-if(failed&&failed===sections.length){msg.textContent='Road directions unavailable. Choose Google directions to see the route.';return}
-if(selected<0)fit()
-msg.textContent=pins.length<a.length?'Some saved pins need refreshed coordinates. Select the destination again in the editor.':!sections.length?'All stops are at one location.':failed?'Some legs are unavailable. Open in Google Maps to see driving directions.':'Driving route in blue. Times and distances are estimates.'
-}
-start().catch(error=>{if(!disposed&&!frame)fallback(googleFailures['Maps JavaScript']||(/local request budget/.test(error.message)?error.message:'Timed pins could not load. Check your connection, key and quota.'))})
+start().catch(e=>{if(!disposed){msg.textContent=e.message;settingsLink(canvas)}})
 }

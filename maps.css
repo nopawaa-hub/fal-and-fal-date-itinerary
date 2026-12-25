@@ -123,7 +123,7 @@ main,.head{width:min(1500px,94%)}
 .whole .daypin button{min-height:34px!important}
 .whole .daypin button:hover{background:#4a713a!important;color:white}
 .whole .surface{min-height:440px}
-.roadStatus{margin-top:12px;color:#4a713a;font-size:14px}.roadStatus button{margin:6px 0}.routeSource{color:#4a713a;display:block;font-weight:650}.surface:has(.pinlayer[hidden]):not(:has(iframe)):before{content:'Checking Google road distances…';display:grid;place-items:center;height:100%;color:#4a713a}
+.roadStatus{margin-top:12px;color:#4a713a;font-size:14px}.roadStatus button{margin:6px 0}.routeSource{color:#4a713a;display:block;font-weight:650}.surface:has(.pinlayer[hidden]):not(:has(iframe)):before{content:'Checking road distances…';display:grid;place-items:center;height:100%;color:#4a713a}
 .routeDay{padding:10px 0;border-bottom:1px solid var(--line)}.routeDay b{font-variant-numeric:tabular-nums}
 .dailyAlert{margin:6px 0 12px}.chunk>small+.stat{margin-top:8px}.chunk>.bar+small{display:inline-block;margin-bottom:5px}
 .grid>section:first-child{position:relative}
@@ -358,3 +358,5 @@ body .whole .surface button[data-stop]:is(:active,.justClicked){
  background:var(--cocoa)!important;color:white!important;border-color:var(--cocoa)!important
 }
 body .tabs button:is(:active,.justClicked) b{color:white!important}
+
+.whole .surface:has(.pinlayer[hidden]):before{content:none}.canvas>.outline,.mapview>.outline{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:3}.mapview{position:relative}.maplibregl-ctrl-attrib{font-size:10px;max-width:100%}.maplibregl-ctrl-bottom-right{z-index:3}
