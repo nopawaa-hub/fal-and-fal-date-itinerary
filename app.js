@@ -325,7 +325,7 @@ let area=`<section class=panel><h3 class=row>${I('pin')} Stops by area</h3>${gro
 let list=a.map(s=>tripCard(s,false)).join('')
 
 let breakdown=plans.map((items,index)=>`<div class="row between routeDay"><span>${5+index} Jan<small style="display:block">${roadStatus(items)}</small></span><b>${fmtKm(items.reduce((sum,s)=>sum+s.kms,0))} km</b></div>`).join('')
-let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small><p>${state.actual[i]===''?'Planned':'Logged'} · ${actual[i]} km · ${lit(actual[i])} L · ${rm(petrol(actual[i]))}</p><button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.routed?'TomTom':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
+let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small><p>${state.actual[i]===''?'Planned':'Logged'} · ${actual[i]} km · ${lit(actual[i])} L · ${rm(petrol(actual[i]))}</p>${state.odometer?.[i]?`<small>Before ${esc(state.odometer[i].before)} km · After ${state.odometer[i].after!==''?esc(state.odometer[i].after)+' km':'pending'}</small>`:''}<button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.routed?'TomTom':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
 const mapSignature=JSON.stringify([day,mapTheme(),satellite,!!mapKey(keyName),loadingRoads,a.map(s=>[s.p,s.n,s.i,s.t,s.depart,s.arrival,s.end,s.m,s.kms,s.routed,s.manualTime,s.returnTarget,s.returnMode]),daySections(a).map(sec=>[routeBody(sec),roadResults.has(routeBody(sec)),roadErrors.get(routeBody(sec))])])
 const retain=oldMap&&page!==2&&oldMap.dataset.signature===mapSignature
 $('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class="panel ${page===2?'mileagePanel':''}">${page===0?title(days[day]+', '+(5+day)+' Jan')+`<button class="quick full" style="display:none" onclick="page=2;render()">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L &nbsp; | &nbsp; D${r+1} · ${actual[r]}/200 km</button>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+(a.length>2?'<button class="outline full" onclick="optimize()">Optimize route</button>':'')+add:title('Daily mileage')+currentDay+fuelPanel(actual[r])+mileageFold('<h3>All rental days</h3>'+dailySummary(actual)+fuelPanel(+forecast)+'<p class=note>Each rental day has a separate 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start, and walking is excluded.</p>'+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans),'dailyMileage',actual)}</section>${page!==2?dayOverview(a,dist):''}<aside>${page===2?`<section class=panel><h3>All three rental days</h3><p class=note>3 days × 200 km = 600 km</p><b>${forecast} km forecast</b><p class=note>Planned total · ${tot} km. Logged distances replace the plan for each completed rental day. Extra kilometres on one day cannot be offset by another.</p><strong>${lit(tot)} L planned · ${state.eff} km/L</strong><button class="outline full" onclick="settings()">Adjust fuel economy</button></section>`:side+area}<section class=panel><h3 class=row>${I('leaf')} Driving notes</h3><p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>TomTom supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small></section></aside></div>`
@@ -380,7 +380,46 @@ function lightSettings(form){
  }
 }
 function settings(){show('Trip settings',`${sharePanel()}${keySettings()}<label><input type=checkbox name=still style="width:auto" ${document.body.classList.contains("still")?"checked":""}> Pause background motion</label><label>Fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. ${shared?'Trip edits are shared.':'Changes stay on this browser.'}</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear budgets and mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{if(!storeKey(v))return false;localStorage.setItem('falStill',v.still?'yes':'no');backgroundMotion();state.eff=+v.eff});const form=modal.querySelector('form');lightSettings(form);bindKeySettings(form)}
-function logKm(i){show('Rental day '+(i+1),`<label>Distance driven, noon ${5+i} to noon ${6+i} Jan (km)<input name=km type=number min=0 max=9999 step=0.001 value="${state.actual[i]}"></label><p>Enter the whole rental day’s distance. Subtract the starting odometer from the ending reading. Leave blank to use the plan.</p>`,v=>{state.actual[i]=v.km})}
+function odoDistance(before,after){
+ if(before==='')return after===''?'':null
+ if(after==='')return ''
+ const delta=fmtKm(Number(after)-Number(before))
+ return Number.isFinite(delta)&&delta>=0?delta:null
+}
+function logKm(i){
+ const reading=state.odometer?.[i],previous=state.odometer?.[i-1]?.after
+ const manual=!reading&&state.actual[i]!==''
+ const fieldKm=(label,name,value)=>`<label>${label} (km)<input name="${name}" type=number inputmode=decimal min=0 max=9999999 step=0.001 placeholder="0" value="${esc(value??'')}"></label>`
+ show('Rental day '+(i+1),`<p class=note>Noon ${5+i} Jan to noon ${6+i} Jan</p>
+ <label>Log using<select name=method><option value=odo>Odometer</option><option value=direct ${manual?'selected':''}>Distance driven</option></select></label>
+ <div id=odoFields>${fieldKm('Before','before',reading?.before)}
+ ${previous!=null&&previous!==''?`<button type=button class=outline id=usePrevious>Use previous reading · ${esc(previous)} km</button>`:''}
+ ${fieldKm('After','after',reading?.after)}</div>
+ <div id=directField>${fieldKm('Distance driven','km',state.actual[i])}</div>
+ <p id=odoResult class=tag aria-live=polite></p>
+ <small>Save Before now and add After later. Until then, the planned distance applies. Clear the fields to reset this day.</small>`,v=>{
+ const direct=v.method==='direct',distance=direct?v.km:odoDistance(v.before,v.after)
+ if(distance===null)return fail(v.before===''?'Enter the Before reading first.':'After cannot be lower than Before.')
+ if(!Array.isArray(state.odometer))state.odometer=[]
+ state.odometer[i]=direct||v.before===''?null:{before:v.before,after:v.after}
+ state.actual[i]=distance
+ })
+ const f=modal.querySelector('form').elements
+ function preview(){
+ const direct=f.namedItem("method").value==='direct',out=$('odoResult')
+ $('odoFields').hidden=direct;$('directField').hidden=!direct
+ f.before.disabled=f.after.disabled=direct;f.km.disabled=!direct
+ const d=direct?f.km.value:odoDistance(f.before.value,f.after.value)
+ out.className=d===null||d>dailyCap?'danger':'tag'
+ out.textContent=d===null?(f.before.value===''?'Enter Before first.':'After cannot be lower than Before.'):d===''?'Using planned mileage':d+' km driven · '+fmtKm(Math.abs(dailyCap-d))+' km '+(d>dailyCap?'over limit':'left')
+ $('err').textContent=''
+ }
+ if($('usePrevious'))$('usePrevious').onclick=()=>{f.before.value=previous;preview()}
+ modal.querySelector('form').oninput=preview
+ f.namedItem("method").onchange=preview
+ preview()
+}
+
 function returnFields(s,i){
 let leg=plans[day][i],value=s.returnTarget??forecastTime(leg)
 return `<label>Return timing<select name=mode><option value=arrive ${s.returnMode!=='leave'?'selected':''}>Arrive at ${esc(places[s.p][0])}</option><option value=leave ${s.returnMode==='leave'?'selected':''}>Leave previous stop</option></select></label><div class=row><label>Time<input name=target type=time value="${String(Math.floor(value/60)%24).padStart(2,'0')}:${String(value%60).padStart(2,'0')}"></label><label>Date<select name=offset><option value=0>${5+day} Jan</option>${day<3?`<option value=1440 ${value>=1440?'selected':''}>${6+day} Jan</option>`:''}</select></label></div><p>${day===3?'The rental is due by noon on 8 Jan.':'For a return after midnight, choose the following date.'} Clear the time to restore automatic timing.</p><button type=button class=outline onclick="clearReturn(this.form)">Use automatic timing</button>`
