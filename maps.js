@@ -1,3 +1,4 @@
+function mapKey(k){return localStorage.getItem(k)||(typeof sharedKeys==='object'?sharedKeys[k]:null)}
 const pinColors=['#476b39','#ad4266','#365d97','#905425','#76509b','#007973','#ac3b30','#64562c','#9b428d','#286e87','#684034','#536194']
 function pinColor(i){return pinColors[i]||'hsl('+Math.round(i*137.508%360)+',58%,34%)'}
 const mapTheme=()=>localStorage.getItem('falMapStyle')||'soft'
@@ -23,7 +24,7 @@ function usageMonth(){return new Date().toISOString().slice(0,7)}
 function count(api){const u=localUsage();return u.month===usageMonth()?Number(u[api]||0):0}
 const limits={Search:2250,Routes:18000,Tiles:180000}
 function takeRequest(api){
- if(!localStorage.getItem(keyName))throw Error('Set up your TomTom key in Settings.')
+ if(!mapKey(keyName))throw Error('Set up your TomTom key in Settings.')
  if(providerFailures[api])throw Error(providerFailures[api])
  if(count(api)>=limits[api]){providerFailures[api]='Local '+api+' request budget reached this month.';throw Error(providerFailures[api])}
  let u=localUsage();if(u.month!==usageMonth())u={month:usageMonth()}
@@ -40,13 +41,13 @@ function manualSearch(){return localStorage.getItem('klManualV2')==='1'}
 function geoDay(){return new Intl.DateTimeFormat('en-CA',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
 function geoCount(){try{let u=JSON.parse(localStorage.getItem(geoUsageKey)||'{}');return u.day===geoDay()?Number(u.count||0):0}catch{return 0}}
 function takeGeoRequest(){
- if(!localStorage.getItem(geoKey))throw Error('Add a Geoapify key in Settings.')
+ if(!mapKey(geoKey))throw Error('Add a Geoapify key in Settings.')
  if(providerFailures.Geoapify)throw Error(providerFailures.Geoapify)
  if(geoCount()>=geoLimit)throw Error('Geoapify local daily search budget reached.')
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
-function searchConfigured(){return !!(localStorage.getItem(keyName)||localStorage.getItem(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${localStorage.getItem(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="${localStorage.getItem(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${localStorage.getItem(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${localStorage.getItem(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${localStorage.getItem(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="${localStorage.getItem(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${localStorage.getItem(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${localStorage.getItem(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function searchConfigured(){return !!(mapKey(keyName)||mapKey(geoKey))}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom browser API key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify browser API key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Only search online when I press Search</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 const keyFields=[[keyName,'mapsKey','clearKey'],[geoKey,'geoKey','clearGeoKey']]
 function writeKey(key,value){
  if(value)localStorage.setItem(key,value)
@@ -72,7 +73,7 @@ function bindKeySettings(form){
   input.addEventListener('change',saveNew)
  }
  modal.addEventListener('close',()=>{
-  if(keyFields.some(([key],i)=>localStorage.getItem(key)!==initial[i]))location.reload()
+  if(keyFields.some(([key],i)=>localStorage.getItem(key)!==initial[i])&&!shared)location.reload()
  },{once:true})
 }
 function storeKey(v){
@@ -97,7 +98,7 @@ function loadMapLibre(){
  return mapLibrary
 }
 function tileStyle(){
- const key=encodeURIComponent(localStorage.getItem(keyName)||'')
+ const key=encodeURIComponent(mapKey(keyName)||'')
  const base='https://api.tomtom.com/maps/orbis/display/'
  const tiles=satellite?base+'satellite/tile/{z}/{x}/{y}?apiVersion=2&key='+key:base+'raster/tile/{z}/{x}/{y}?apiVersion=2&style=street-light&tileSize=256&key='+key
  return {version:8,sources:{basemap:{type:'raster',tiles:[tiles],tileSize:256,maxzoom:satellite?19:22,attribution:'© <a href="https://www.tomtom.com/" target="_blank" rel="noopener">TomTom</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'+(satellite?' · Vantor':'')}},layers:[{id:'basemap',type:'raster',source:'basemap',paint:streetPaint()}]}
@@ -119,7 +120,7 @@ function tintStyle(style){
 }
 async function styledMap(){
  if(satellite||mapTheme()!=='soft')return tileStyle()
- if(!pastelStyle)pastelStyle=fetch('https://api.tomtom.com/maps/orbis/assets/styles/0.*/style?apiVersion=1&map=basic_street-light&key='+encodeURIComponent(localStorage.getItem(keyName)),{signal:AbortSignal.timeout(6000),cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Style unavailable');return tintStyle(await r.json())}).catch(()=>null)
+ if(!pastelStyle)pastelStyle=fetch('https://api.tomtom.com/maps/orbis/assets/styles/0.*/style?apiVersion=1&map=basic_street-light&key='+encodeURIComponent(mapKey(keyName)),{signal:AbortSignal.timeout(6000),cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Style unavailable');return tintStyle(await r.json())}).catch(()=>null)
  const style=await pastelStyle
  return !satellite&&mapTheme()==='soft'&&style?structuredClone(style):tileStyle()
 }
@@ -129,7 +130,7 @@ async function createMap(container,center,zoom=14){
  const map=new maplibre.Map({container,style,center:[center.lng,center.lat],zoom,attributionControl:true,maxZoom:20,transformRequest:(url,type)=>{
  if(url.startsWith('https://api.tomtom.com/')){
   if(type==='Tile')takeRequest('Tiles')
-  const u=new URL(url);u.searchParams.set('key',localStorage.getItem(keyName));url=u.href
+  const u=new URL(url);u.searchParams.set('key',mapKey(keyName));url=u.href
  }
  return {url}
  }})
@@ -142,7 +143,7 @@ async function createMap(container,center,zoom=14){
 }
 async function searchPlaces(q,typeahead=false,center={lat:3.139,lng:101.687}){
  takeRequest('Search')
- const params=new URLSearchParams({key:localStorage.getItem(keyName),countrySet:'MY',limit:'8',lat:String(center.lat),lon:String(center.lng),typeahead:String(typeahead)})
+ const params=new URLSearchParams({key:mapKey(keyName),countrySet:'MY',limit:'8',lat:String(center.lat),lon:String(center.lng),typeahead:String(typeahead)})
  const res=await fetch('https://api.tomtom.com/search/2/search/'+encodeURIComponent(q)+'.json?'+params,{signal:AbortSignal.timeout(12000),cache:'no-store'})
  if(!res.ok)throw Error(issue('Search',res.status))
  const data=await res.json()
@@ -150,7 +151,7 @@ async function searchPlaces(q,typeahead=false,center={lat:3.139,lng:101.687}){
 }
 async function searchGeo(q,typeahead=false,center={lat:3.139,lng:101.687}){
  takeGeoRequest()
- const params=new URLSearchParams({text:q,format:'json',limit:'8',filter:'countrycode:my',bias:'proximity:'+center.lng+','+center.lat,apiKey:localStorage.getItem(geoKey)})
+ const params=new URLSearchParams({text:q,format:'json',limit:'8',filter:'countrycode:my',bias:'proximity:'+center.lng+','+center.lat,apiKey:mapKey(geoKey)})
  const res=await fetch('https://api.geoapify.com/v1/geocode/'+(typeahead?'autocomplete':'search')+'?'+params,{signal:AbortSignal.timeout(12000),cache:'no-store'})
  if(!res.ok){let e='Geoapify search failed (HTTP '+res.status+').';if([401,403,429].includes(res.status)){e=res.status===429?'Geoapify rate limit reached. Check your account quota.':'Geoapify access denied. Check your key and domain restrictions.';providerFailures.Geoapify=e}throw Error(e)}
  const data=await res.json()
@@ -180,8 +181,8 @@ function distinctSearch(items){
 }
 async function searchProviders(q,typeahead,center){
  const providers=[]
- if(localStorage.getItem(keyName))providers.push({name:'TomTom',run:()=>searchPlaces(q,typeahead,center)})
- if(localStorage.getItem(geoKey))providers.push({name:'Geoapify',run:()=>searchGeo(q,typeahead,center)})
+ if(mapKey(keyName))providers.push({name:'TomTom',run:()=>searchPlaces(q,typeahead,center)})
+ if(mapKey(geoKey))providers.push({name:'Geoapify',run:()=>searchGeo(q,typeahead,center)})
  return Promise.all(providers.map(async p=>{try{return {name:p.name,items:await p.run()}}catch(e){return {name:p.name,items:[],error:e.message}}}))
 }
 function settingsLink(container){const b=document.createElement('button');b.type='button';b.className='outline';b.textContent='TomTom settings';b.onclick=()=>{if(modal.open){modal.close();modal.classList.remove('closing');modal.inert=false}settings();modal.querySelector('details').open=true};container.append(b)}
@@ -270,20 +271,20 @@ async function search(typeahead=false){
  if(!q)return input.focus()
  const found=local(q);results(found)
  if(!searchConfigured()){status.textContent='Add a TomTom or Geoapify key in Settings to search online. You can still search your itinerary.';return}
- status.textContent='Searching '+[localStorage.getItem(keyName)?'TomTom':'',localStorage.getItem(geoKey)?'Geoapify':''].filter(Boolean).join(' and ')+'…'
+ status.textContent='Searching '+[mapKey(keyName)?'TomTom':'',mapKey(geoKey)?'Geoapify':''].filter(Boolean).join(' and ')+'…'
  const center=api?.map?.getCenter()
  const response=await searchProviders(q,typeahead===true,center?{lat:center.lat,lng:center.lng}:undefined)
  if(n!==seq||!box.isConnected)return
  const remote=response.flatMap(p=>p.items),errors=response.filter(p=>p.error).map(p=>p.name+': '+p.error)
  results(distinctSearch(rankPlaces([...found,...remote],q,center||undefined)))
- status.textContent=(remote.length?'Choose a result to pin it.':'No online results. Try a more specific name or address.')+(!localStorage.getItem(geoKey)?' Add Geoapify in Settings for more results.':'')+(errors.length?' '+errors.join(' '):'')
+ status.textContent=(remote.length?'Choose a result to pin it.':'No online results. Try a more specific name or address.')+(!mapKey(geoKey)?' Add Geoapify in Settings for more results.':'')+(errors.length?' '+errors.join(' '):'')
 }
 searchButton.onclick=search;input.onfocus=()=>input.select()
 let center=hasCoords(+p)?{lat:place[2],lng:place[3]}:{lat:3.139,lng:101.687};if(isEdit&&$('dest').value==='-1'){let f=modal.querySelector('form').elements;if(f.lat.value&&f.lng.value)center={lat:+f.lat.value,lng:+f.lng.value}}
 if(selected&&Number.isFinite(selected.lat)&&Number.isFinite(selected.lng))center={lat:selected.lat,lng:selected.lng}
 if(selected)input.value=selected.name
-if(!localStorage.getItem(keyName)){tile.hidden=true;status.textContent='Add your TomTom key for the map. You can still search using Geoapify if configured.';settingsLink(view);return}
-try{api=await pickerMap(view,center,choose,status);if(selected)api.pin(selected);status.textContent=(manualSearch()?'Tap the map or press Search.':'Type to search or tap the map.')+(!localStorage.getItem(geoKey)?' Add Geoapify in Settings to search more destinations.':'')}
+if(!mapKey(keyName)){tile.hidden=true;status.textContent='Add your TomTom key for the map. You can still search using Geoapify if configured.';settingsLink(view);return}
+try{api=await pickerMap(view,center,choose,status);if(selected)api.pin(selected);status.textContent=(manualSearch()?'Tap the map or press Search.':'Type to search or tap the map.')+(!mapKey(geoKey)?' Add Geoapify in Settings to search more destinations.':'')}
 catch(error){status.textContent=error.message;settingsLink(view)}
 }
 const pathRequests=new Map()
@@ -375,7 +376,7 @@ function fetchRoad(sec){
  if(!sec.ids.every(hasCoords))throw Error('Refresh the missing destination coordinates.')
  takeRequest('Routes')
  const coordinates=sec.ids.map(id=>{const p=routePoint(id);return p.lat+','+p.lng}).join(':')
- const params=new URLSearchParams({key:localStorage.getItem(keyName),travelMode:sec.mode==='WALK'?'pedestrian':'car',routeType:'fastest',traffic:sec.mode==='WALK'?'false':'true',routeRepresentation:'polyline'})
+ const params=new URLSearchParams({key:mapKey(keyName),travelMode:sec.mode==='WALK'?'pedestrian':'car',routeType:'fastest',traffic:sec.mode==='WALK'?'false':'true',routeRepresentation:'polyline'})
  const res=await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+coordinates+'/json?'+params,{signal:AbortSignal.timeout(15000),cache:'no-store'})
  if(!res.ok)throw Error(issue('Routes',res.status))
  const r=(await res.json()).routes?.[0]
@@ -401,7 +402,7 @@ function syncRoads(){
  displayedRoutes=new Set(active.map(routeBody))
  for(const k of roadResults.keys())if(!displayedRoutes.has(k))roadResults.delete(k)
  for(const k of roadErrors.keys())if(!displayedRoutes.has(k))roadErrors.delete(k)
- const key=localStorage.getItem(keyName)
+ const key=mapKey(keyName)
  const signature=JSON.stringify([!!key,active.map(routeBody)])
  if(signature===roadSignature)return
  roadSignature=signature
@@ -416,7 +417,7 @@ function syncRoads(){
  })
 }
 function retryRoads(){
- if(!localStorage.getItem(keyName)){settings();modal.querySelector('details').open=true;return}
+ if(!mapKey(keyName)){settings();modal.querySelector('details').open=true;return}
  if(providerFailures.Routes||count('Routes')>=limits.Routes){alert(providerFailures.Routes||'Local Routes request budget reached. Wait for the monthly allowance to renew.');return}
  roadGeneration++;roadSignature=''
  for(const k of roadErrors.keys())pathRequests.delete(k)
@@ -427,7 +428,7 @@ function roadStatus(a){
  const drives=a.filter(s=>s.p!==s.from&&!s.foot),verified=drives.filter(s=>s.routed).length
  if(!drives.length)return 'No driving'
  if(verified===drives.length)return 'TomTom'
- if(!localStorage.getItem(keyName))return 'Estimate · no Maps key'
+ if(!mapKey(keyName))return 'Estimate · no Maps key'
  if(loadingRoads)return 'Estimate · checking TomTom'
  return verified?'Mixed · '+verified+'/'+drives.length+' TomTom legs':'Estimate · TomTom unavailable'
 }
@@ -435,7 +436,7 @@ function mileageSource(a){
  const all=a.flat(),fallback=all.filter(s=>s.p!==s.from&&!s.foot&&!s.routed)
  const error=a.flatMap(driveSections).map(sec=>roadErrors.get(routeBody(sec))).find(Boolean)
  const info=providerFailures.Routes||error||''
- return '<div class="roadStatus"><strong>'+roadStatus(all)+'</strong>'+(fallback.length&&!loadingRoads?'<p>'+esc(info)+(info?' · ':'')+fallback.length+' estimated driving legs.</p><button class="outline" onclick="retryRoads()">'+(localStorage.getItem(keyName)?'Retry TomTom':'Set up TomTom')+'</button>':'')+'</div>'
+ return '<div class="roadStatus"><strong>'+roadStatus(all)+'</strong>'+(fallback.length&&!loadingRoads?'<p>'+esc(info)+(info?' · ':'')+fallback.length+' estimated driving legs.</p><button class="outline" onclick="retryRoads()">'+(mapKey(keyName)?'Retry TomTom':'Set up TomTom')+'</button>':'')+'</div>'
 }
 function labelPosition(w,h,x,y,width,height,occupied,points){
 let best=Infinity,position
@@ -541,7 +542,7 @@ const resize=new ResizeObserver(()=>{if(viewer){viewer.resize();layout()}})
 resize.observe(surface)
 const cleanup=new MutationObserver(()=>{if(!box.isConnected){disposed=true;resize.disconnect();cleanup.disconnect();viewer?.remove()}})
 cleanup.observe($('content'),{childList:true,subtree:true})
-if(!localStorage.getItem(keyName)){msg.textContent='Add a TomTom API key to enable the live map and road calculations.';settingsLink(canvas);return}
+if(!mapKey(keyName)){msg.textContent='Add a TomTom API key to enable the live map and road calculations.';settingsLink(canvas);return}
 if(loadingRoads){msg.textContent='Calculating TomTom road distances…';return}
 async function start(){
  const {map}=await createMap(canvas,points[0],12)

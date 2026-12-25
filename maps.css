@@ -409,3 +409,8 @@ body .pickerFrame .layerTile[data-mode=Satellite]{background:linear-gradient(135
 .recap svg{width:16px;height:16px;color:var(--green);margin-top:2px}
 .recap div:first-child{font-weight:650}
 .guided .guideReview{padding:0;background:none}
+
+.sharing,#syncStrip{background:#edf3e6;padding:12px;border-radius:14px;margin:12px 0;color:#39542f;font-size:14px}
+.sharing p{margin:6px 0}.sharing button,.sharing a{width:100%;margin-top:8px}
+#syncStrip{text-align:center;font-weight:600}
+#resolveSync:not([hidden]){display:flex;justify-content:center;flex-wrap:wrap}

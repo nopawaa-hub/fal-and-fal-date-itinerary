@@ -43,12 +43,117 @@ const seed=[
 [[660,0,15,'Get ready','bed','',1],[720,7,120,'Hot Crush','food'],[840,7,80,'Shopping & photobooth','play'],[960,8,180,'KLCC & the park','leaf'],[1140,8,45,'Dinner at KLCC','food'],[1200,9,105,'Saloma Link','moon','Walk back to your car at KLCC before leaving.'],[0,0,0,'Back to Suria Pantai','bed','',1]],
 [[540,0,90,'Breakfast nearby','food','Walk from your stay.',1],[660,10,25,'Refuel & prepare car','fuel'],[720,0,0,'Rental car return','car','Return the Bezza by noon. Take final photos.',1]]]
 const initial={days:seed.map(a=>a.map(([t,p,d,n,k,note='',lock=0])=>({t,p,d,n,k,note,lock}))),extra:[],eff:15,actual:['','','']}
-let state=JSON.parse(localStorage.getItem('kl27v1')||'null')||structuredClone(initial),day=0,page=0,plans,km,tot
+const shared=location.hash.startsWith('#trip='), publicTrip='https://nopawaa-hub.github.io/fal-and-fal-date-itinerary/'
+let tripKey, ticket, revision=0, dirty=false, syncing=false, conflict=false, sharedKeys={}, changeNo=0
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+async function unlock(secret){
+ if(!/^[a-f0-9]{64}$/.test(secret))throw Error('Invalid link')
+ const bytes=Uint8Array.from(secret.match(/../g),v=>parseInt(v,16))
+ ticket=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))
+ tripKey=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt'])
+}
+async function seal(value){
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},tripKey,new TextEncoder().encode(JSON.stringify(value)))
+ return btoa(Array.from([...iv,...new Uint8Array(encrypted)],v=>String.fromCharCode(v)).join(''))
+}
+async function unseal(data){
+ const bytes=Uint8Array.from(atob(data),s=>s.charCodeAt(0))
+ return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},tripKey,bytes.slice(12))))
+}
+async function rpc(expected,body=null){
+ const res=await fetch('https://bfftdxvgdzjatdrcxmfl.supabase.co/rest/v1/rpc/fal_sync',{method:'POST',headers:{apikey:'sb_publishable_Ndg5YKPDYdaAl8GsdX0NIQ_jNm38JAD','Content-Type':'application/json'},body:JSON.stringify({ticket,expected,body}),signal:AbortSignal.timeout(12000),cache:'no-store',referrerPolicy:'no-referrer'})
+ if(!res.ok)throw Error('Sync failed')
+ return res.json()
+}
+function sharePanel(){
+ return '<section class=sharing><strong>Shared itinerary</strong><p>Anyone with this link can read and edit the trip without signing in. Keep it private.</p>'+(shared?'<button class=outline type=button onclick="copyTrip(this)">Copy shared link</button>':'<label><input type=checkbox name=shareKeys style="width:auto"> Include saved map keys</label><p>Anyone with the link can also use and retrieve included keys. Leave unchecked to keep them on this device.</p><button type=button class=outline onclick="createTrip(this)">Create shared link</button>')+'<p role=status class=shareMsg></p></section>'
+}
+async function createTrip(btn){
+ btn.disabled=true
+ const msg=btn.parentElement.querySelector('.shareMsg')
+ msg.textContent='Creating a shared copy…'
+ try{
+  const secret=hex(crypto.getRandomValues(new Uint8Array(32)))
+  await unlock(secret)
+  const keys=btn.form.elements.shareKeys.checked?{[keyName]:localStorage.getItem(keyName),[geoKey]:localStorage.getItem(geoKey)}:{}
+  const result=await rpc(0,await seal({state,keys}))
+  if(result.rev!==1)throw Error()
+  const url=publicTrip+'#trip='+secret
+  btn.dataset.url=url;btn.textContent='Copy shared link';btn.onclick=()=>copyTrip(btn)
+  const a=document.createElement('a');a.textContent='Open shared trip';a.href=url;a.rel='noreferrer';btn.after(a)
+  msg.textContent='Copy this link before closing. Open it on both phones. The original stays local.'
+ }catch{msg.textContent='Could not create a link. Check your connection and retry.'}
+ finally{btn.disabled=false}
+}
+async function copyTrip(btn){
+ const url=btn.dataset.url||publicTrip+location.hash
+ try{await navigator.clipboard.writeText(url);btn.textContent='Link copied'}catch{prompt('Copy this private trip link',url)}
+}
+function syncStatus(message){
+ $('save').textContent=message
+ $('syncMessage').textContent=message
+}
+function installTrip(data){
+ const next=data.state
+ if(!Array.isArray(next.days)||next.days.length!==4||!Array.isArray(next.extra)||!Array.isArray(next.actual))throw Error()
+ if(!Number.isFinite(next.eff)||next.eff<=0||next.actual.length!==3||next.actual.some(v=>v!==''&&!Number.isFinite(+v)))throw Error()
+ next.actual=next.actual.map(v=>v===''?'':+v)
+ for(const place of next.extra)if(!Array.isArray(place)||typeof place[0]!=='string'||typeof place[1]!=='string'||place.slice(2,4).some(v=>v!==null&&!Number.isFinite(v)))throw Error()
+ for(const list of next.days)for(const stop of list){
+  if(!Number.isInteger(stop.p)||stop.p<0||stop.p>=15+next.extra.length||!Number.isFinite(stop.t)||!Number.isFinite(stop.d))throw Error()
+  if(typeof stop.k!=='string'||!Object.hasOwn(activityIcons,stop.k))stop.k='pin'
+ }
+ state=next;sharedKeys=data.keys||{};places.length=15;places.push(...state.extra);expirePlaceCoordinates();clearUndo();render()
+}
+async function syncTrip(){
+ if(!shared||syncing||conflict||!tripKey)return
+ syncing=true
+ const writing=dirty,version=changeNo
+ try{
+  const result=await rpc(revision,writing?await seal({state,keys:sharedKeys}):null)
+  if(result.conflict){conflict=true;syncStatus('Another edit arrived. Choose which version to keep.');$('resolveSync').hidden=false;return}
+  if(result.missing){conflict=true;syncStatus('Trip not found. Check the full link.');return}
+  if(!result.rev)throw Error()
+  if(writing){revision=result.rev;if(version===changeNo)dirty=false}
+  else if(result.body){
+   const data=await unseal(result.body)
+   if(dirty||modal.open||document.querySelector('.liftPreview'))return
+   installTrip(data);revision=result.rev
+   $('content').inert=false;$('settingsBtn').disabled=false
+  }
+  syncStatus(dirty?'Saving…':'Shared trip · Synced')
+ }catch{syncStatus(dirty?'Unsaved changes · Keep open to retry':'Shared trip unavailable · Retrying…')}
+ finally{syncing=false;if(version!==changeNo&&dirty)void syncTrip()}
+}
+async function resolveTrip(local){
+ if(!confirm(local?'Replace the other edit with your current itinerary?':'Discard your unsaved edits and load the shared version?'))return
+ try{
+  const current=await rpc(0)
+  if(!current.body)throw Error()
+  if(!local){installTrip(await unseal(current.body));dirty=false}
+  revision=current.rev;conflict=false;$('resolveSync').hidden=true;void syncTrip()
+ }catch{syncStatus('Could not resolve. Try again when connected.')}
+}
+async function openShared(){
+ $('content').inert=true;$('settingsBtn').disabled=true
+ $('tabs').before(Object.assign(document.createElement('div'),{id:'syncStrip',innerHTML:'<span id=syncMessage role=status></span><div id=resolveSync hidden><button onclick="resolveTrip(false)">Load shared</button><button onclick="resolveTrip(true)">Keep mine</button></div>'}))
+ syncStatus('Opening shared itinerary…')
+ try{await unlock(location.hash.slice(6))}catch{syncStatus('Incomplete link. Reopen the full shared link.');return}
+ await syncTrip()
+ setInterval(()=>{if(!document.hidden||dirty)void syncTrip()},10000)
+ window.addEventListener('online',syncTrip)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void syncTrip()})
+ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}})
+}
+window.addEventListener('hashchange',()=>location.reload())
+
+let state=shared?structuredClone(initial):JSON.parse(localStorage.getItem('kl27v1')||'null')||structuredClone(initial),day=0,page=0,plans,km,tot
 // Keep the user's itinerary labels and place IDs; expire provider-supplied coordinates.
 function expirePlaceCoordinates(){
  let changed=false
  for(const place of state.extra)if(place[5]?.until&&Date.now()>=place[5].until&&(place[2]!==null||place[3]!==null)){place[2]=place[3]=null;changed=true}
- if(changed)try{localStorage.setItem('kl27v1',JSON.stringify(state))}catch{}
+ if(changed&&!shared)try{localStorage.setItem('kl27v1',JSON.stringify(state))}catch{}
 }
 let migratedPlaces=false
 for(const place of state.extra)if(place[5]?.id){place[5]={until:place[5].until};migratedPlaces=true}
@@ -97,7 +202,7 @@ walk=foot;end=s.p===3&&s.tripSpan!=null?Math.max(arrival,depart+s.tripSpan):arri
 return {...s,j,beforePickup,kms:beforePickup?0:k,routed:!!road,driveSeconds:beforePickup?0:driveSeconds,m,depart,arrival,end,win,from,foot,i}
 })}
 function calc(){km=[0,0,0];plans=state.days.map(plan);plans.flat().forEach(s=>km[s.win]+=Math.round(s.kms*1000));tot=km.reduce((a,b)=>a+b,0)/1000;km=km.map(m=>m/1000)}
-function save(){expirePlaceCoordinates();try{localStorage.setItem('kl27v1',JSON.stringify(state))}catch{$('save').textContent='Storage unavailable · edits last until reload'}render()}
+function save(){expirePlaceCoordinates();if(shared){dirty=true;changeNo++;syncStatus("Saving…");render();void syncTrip();return}try{localStorage.setItem('kl27v1',JSON.stringify(state))}catch{$('save').textContent='Storage unavailable · edits last until reload'}render()}
 function bar(name,k,cap){return `<div class="row between stat"><span>${name}</span><span><b>${k}</b> / ${cap} km</span></div><div class=bar><div style="width:${Math.min(100,k/cap*100)}%;background:${k>cap?'#9e4356':k>=cap*.9?'#d29324':''}"></div></div>`}
 const destination=p=>p>=15&&hasCoords(p)?places[p].slice(2,4).join(','):places[p][0]+', Malaysia'
 const maps=s=>`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(namedPoint(s.from))}&destination=${encodeURIComponent(namedPoint(s.p))}&travelmode=${s.foot?'walking':'driving'}`
@@ -141,7 +246,7 @@ let list=a.map(s=>tripCard(s,false)).join('')
 let route=a.map(s=>tripCard(s,true)).join('')
 let breakdown=plans.map((items,index)=>`<div class="row between routeDay"><span>${5+index} Jan<small style="display:block">${roadStatus(items)}</small></span><b>${fmtKm(items.reduce((sum,s)=>sum+s.kms,0))} km</b></div>`).join('')
 let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>Noon to noon · ${k} km planned · ${lit(k)} L</small><p>${state.actual[i]===''?'Planned':'Logged'} · ${actual[i]} km</p><button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.routed?'TomTom':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
-const mapSignature=JSON.stringify([day,mapTheme(),satellite,!!localStorage.getItem(keyName),loadingRoads,a.map(s=>[s.p,s.n,s.i,s.t,s.depart,s.arrival,s.end,s.m,s.kms,s.routed,s.manualTime,s.returnTarget,s.returnMode]),daySections(a).map(sec=>[routeBody(sec),roadResults.has(routeBody(sec)),roadErrors.get(routeBody(sec))])])
+const mapSignature=JSON.stringify([day,mapTheme(),satellite,!!mapKey(keyName),loadingRoads,a.map(s=>[s.p,s.n,s.i,s.t,s.depart,s.arrival,s.end,s.m,s.kms,s.routed,s.manualTime,s.returnTarget,s.returnMode]),daySections(a).map(sec=>[routeBody(sec),roadResults.has(routeBody(sec)),roadErrors.get(routeBody(sec))])])
 const retain=oldMap&&page!==2&&oldMap.dataset.signature===mapSignature
 $('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class="panel ${page===2?'mileagePanel':''}">${page===0?title(days[day]+', '+(5+day)+' Jan')+`<button class="quick full" style="display:none" onclick="page=2;render()">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L &nbsp; | &nbsp; D${r+1} · ${actual[r]}/200 km</button>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+add:page===1?title('Directions')+`${route||'<p>No stops yet.</p>'}<button class="outline full" onclick="optimize()">${I('leaf')} Optimize route</button>`+add:title('Daily mileage')+dailySummary(actual)+mileageFold('<p class=note>Each rental day has a separate 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start, and walking is excluded.</p>'+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans),'dailyMileage',actual)}</section>${page!==2?dayOverview(a,dist):''}<aside>${page===2?`<section class=panel><h3>All three rental days</h3><p class=note>3 days × 200 km = 600 km</p><b>${forecast} km forecast</b><p class=note>Planned total · ${tot} km. Logged distances replace the plan for each completed rental day. Extra kilometres on one day cannot be offset by another.</p><strong>${lit(tot)} L planned · ${state.eff} km/L</strong><button class="outline full" onclick="settings()">Adjust fuel economy</button></section>`:side+area}<section class=panel><h3 class=row>${I('leaf')} Driving notes</h3><p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>TomTom supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small></section></aside></div>`
 if(!reduceMotion())document.querySelectorAll('#content .bar>div').forEach((el,i)=>{
@@ -165,7 +270,7 @@ function show(name,html,fn){
 modal.innerHTML=title(name,'<button class=icon aria-label="Close" onclick="dismissEditor()">'+I('x')+'</button>')+`<form>${html}<p id=err class=red role=alert></p><button class="solid full" style="margin-top:14px">Save changes</button></form>`
 modal.querySelector('form').onsubmit=e=>{e.preventDefault();if(fn(Object.fromEntries(new FormData(e.target)))!==false){dismissEditor();save()}}
 modal.showModal();modal.scrollTop=0}
-function settings(){show('Trip settings',`${keySettings()}<label>Bezza fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. Changes stay on this browser.</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear all mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{if(!storeKey(v))return false;state.eff=+v.eff});bindKeySettings(modal.querySelector('form'))}
+function settings(){show('Trip settings',`${sharePanel()}${keySettings()}<label>Bezza fuel economy (km/L)<input name=eff required type=number min=1 max=60 step=0.1 value="${state.eff}"></label><p>15 km/L is a planning assumption. Use your average for a better estimate.</p><p class=note>5 Jan noon to 8 Jan noon · Suria Pantai handover assumed. ${shared?'Trip edits are shared.':'Changes stay on this browser.'}</p><button type=button class=red onclick="if(confirm('Restore the original itinerary and clear all mileage logs?')){clearUndo();state=structuredClone(initial);places.length=15;dismissEditor();save()}">Reset entire trip</button>`,v=>{if(!storeKey(v))return false;state.eff=+v.eff});bindKeySettings(modal.querySelector('form'))}
 function logKm(i){show('Rental day '+(i+1),`<label>Distance driven, noon ${5+i} to noon ${6+i} Jan (km)<input name=km type=number min=0 max=9999 step=0.001 value="${state.actual[i]}"></label><p>Enter the whole rental day’s distance. Subtract the starting odometer from the ending reading. Leave blank to use the plan.</p>`,v=>{state.actual[i]=v.km})}
 function returnFields(s,i){
 let leg=plans[day][i],value=s.returnTarget??forecastTime(leg)
@@ -489,7 +594,7 @@ function liftCard(e,row,grip){
  }
  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=finish
 }
-render()
+if(shared)void openShared();else render()
 
 // Keep tentative wheel changes separate from the saved itinerary.
 function clearReturn(form){
