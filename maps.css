@@ -392,3 +392,20 @@ dialog .guided [hidden]{display:none!important}
 .guided .mapview{height:clamp(150px,24dvh,225px)}
 .guided .mapbody .hits{max-height:160px}
 .guided #err:not(:empty){padding:8px 0}
+
+.pickerFrame{position:relative;isolation:isolate;margin-top:8px;border-radius:16px;overflow:hidden;background:#eee8dc}
+body .mapbody .pickerFrame .mapview{height:clamp(275px,44dvh,430px);margin:0;border-radius:0}
+.pickerOverlay{position:absolute;top:10px;left:10px;right:10px;z-index:4}
+.mapbody .pickerOverlay .row{background:#fffdf9;border-radius:24px;box-shadow:0 2px 10px #39261935;flex-wrap:nowrap;gap:2px;padding:3px 4px 3px 12px}
+.mapbody .pickerOverlay .row input{padding:7px 2px;border:0;background:transparent;min-width:0;font-size:16px}
+.mapbody .pickerOverlay .row button{padding:0;border-radius:50%;width:38px;min-height:38px;flex:none}
+body .mapbody .pickerOverlay .hits:not(:empty){background:#fffdf9;max-height:min(27dvh,225px);border-radius:14px;margin-top:5px;box-shadow:0 3px 10px #39261930;overscroll-behavior:contain}
+.pickerFrame .maplibregl-ctrl-top-right{top:58px}
+body .pickerFrame .layerTile:not([hidden]){position:absolute;left:10px;bottom:12px;z-index:3;display:flex;flex-direction:column;gap:3px;padding:6px;min-width:64px;min-height:56px;font-size:12px;border:2px solid white;background:#fffdf9;color:#4d3324;border-radius:13px;box-shadow:0 2px 7px #34271644}
+body .pickerFrame .layerTile[data-mode=Satellite]{background:linear-gradient(135deg,#375c37,#664936);color:white}
+.pickerFrame .mapview>.outline{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+.guideHead .recap:not([hidden]){display:grid;gap:5px;padding:10px 12px;background:#f1f4e9;border-radius:12px;margin-top:10px;font-size:14px}
+.recap div{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+.recap svg{width:16px;height:16px;color:var(--green);margin-top:2px}
+.recap div:first-child{font-weight:650}
+.guided .guideReview{padding:0;background:none}

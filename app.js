@@ -105,7 +105,7 @@ const title=(t,b='')=>`<div class="row between line"><h2>${t}</h2>${b}</div>`
 const editBtn=s=>`<div class=stopActions><button type=button class=icon aria-label="Edit ${esc(s.n)}" onclick="edit(${s.i})">${I('edit')}</button><button type=button class="icon deleteStop" title="Delete stop" aria-label="Delete ${esc(s.n)}" onclick="removeStop(${s.i})">${I('trash')}</button></div>`
 function field(label,value){return value?`<div class="field"><span>${label}</span><div>${value}</div></div>`:''}
 function detailsFor(s,parking=false){
-return field('Activity',`<strong>${esc(s.n)}</strong>`)+field('Location',esc(places[s.p][0]))+field('Notes',esc(s.note||''))+(parking?field('Parking',esc(places[s.p][4]||'')):'')
+return field('Activity',`<strong>${esc(s.n)}</strong>`)+field('Location',esc([places[s.p][0],s.inside].filter(Boolean).join(' · ')))+field('Notes',esc(s.note||''))+(parking?field('Parking',esc(places[s.p][4]||'')):'')
 }
 const dailyCap=200
 function dayName(i){return 'Day '+(i+1)+' · '+(5+i)+'–'+(6+i)+' Jan'}
@@ -203,11 +203,13 @@ const finish=oldLeg?(s.manualTime?start+(s.tripSpan??s.d):oldLeg.end):start+60
 let positions=Array.from({length:other.length+1},(_,j)=>j).filter(j=>j<other.length||!isEnd(other.at(-1)))
 show(i===-1?'Add stop':'Edit stop',`${activityFields(s)}<div class=destinationEditor><strong>Destination</strong>
 ${mapBox(s.p,i,true)}
-<label>Saved places<select name=p id=dest required onchange="customFields();refreshPicker()"><option value="" disabled ${i===-1?'selected':''}>Search above or choose a stop</option>${places.map((p,j)=>`<option value="${j}" ${i>=0&&s.p===j?'selected':''}>${esc(p[0])}</option>`).join('')}<option value="-1">Custom destination…</option></select></label>
-<div id=custom hidden><div class=row><label>Place name<input name=place maxlength=80></label><label>Area<input name=area maxlength=50></label></div><div class=row><label>Latitude<input type=number name=lat step=any min=1 max=7></label><label>Longitude<input type=number name=lng step=any min=99 max=105></label></div><label>Parking notes<input name=park></label></div></div>
+<input type=hidden name=p id=dest value="${i<0?'':s.p}"><input type=hidden name=place><input type=hidden name=lat><input type=hidden name=lng>
+<label>Specific place location<input name=inside maxlength=100 placeholder="e.g. Café, Level 2, Lot 215" value="${esc(s.inside||'')}"></label>
+<div id=custom hidden><div class=row><label>Area<input name=area maxlength=80></label><label>Parking notes<input name=park></label></div></div></div>
 ${isEnd(s)?returnFields(s,i):!fixed?`<div class="row timePair"><label>Start<input type=time name=t required value="${inputClock(start)}"></label><label>End<input type=time name=finish required value="${inputClock(finish)}"></label></div>${day<3?`<label class=nextMorning><input type=checkbox name=tomorrow ${start>=1440?'checked':''}> Start after midnight on ${6+day} Jan</label>`:''}<small id=timeHint></small>`:`<p>${s.t?time(s.t)+' · Fixed time':'Automatic return time'}</p>`}
 <label>Notes<input name=note value="${esc(s.note)}"></label>${i>=0?`<button type=button class="red outline full" onclick="removeStop(${i})">${I('trash')} Delete stop</button>`:''}`,v=>{
-let next={...s,note:v.note},timeChanged=modal.querySelector('form').dataset.timeChanged==='yes'
+if(!v.p||modal.querySelector('.mapbox').pendingSearch)return fail('Select a search result or tap the map first.')
+let next={...s,note:v.note,inside:v.inside.trim()},timeChanged=modal.querySelector('form').dataset.timeChanged==='yes'
 if(!fixed&&!isEnd(s))next.lock=0
 if(isEnd(s)){
 next.returnMode=v.mode
@@ -256,7 +258,7 @@ function guideStop(form){
  const labels=['Where are you going?','What’s the plan?','When are you going?','Check your stop']
  const head=document.createElement('div'),review=document.createElement('div'),actions=document.createElement('div')
  head.className='guideHead';head.setAttribute('aria-live','polite')
- head.innerHTML='<small></small><div class=progressSteps><i></i><i></i><i></i><i></i></div><h3 tabindex="-1"></h3>'
+ head.innerHTML='<small></small><div class=progressSteps><i></i><i></i><i></i><i></i></div><div class=recap hidden></div><h3 tabindex="-1"></h3>'
  review.className='guideReview';pages[3].push(review)
  actions.className='guideButtons'
  actions.innerHTML='<button type=button class=outline>Back</button><button type=button>Skip</button><button type=button class=solid>Next</button>'
@@ -271,20 +273,24 @@ function guideStop(form){
   $('iconGrid').hidden=true;form.querySelector('.iconChoice').setAttribute('aria-expanded','false')
   head.querySelector('small').textContent=(day+5)+' Jan · Step '+(n+1)+' of 4'
   head.querySelectorAll('i').forEach((el,i)=>el.classList.toggle('done',i<=n))
+  const recap=head.querySelector('.recap'),locationName=f.p.value==='-1'?f.place.value:places[f.p.value]?.[0]
+  const rows=[['pin',[locationName,f.inside.value.trim()].filter(Boolean).join(' · ')],['car',f.park.disabled?'':f.park.value.trim()]]
+  if(n>=2)rows.push([f.iconChoice.value==='auto'?guessIcon(f.n.value||locationName||''):f.iconChoice.value,f.n.value.trim()],['edit',f.note.value.trim()])
+  if(n===3)rows.push(['clock',time(parseClock(f.t.value))+' – '+time(parseClock(f.finish.value))+(f.tomorrow?.checked?' · '+(day+6)+' Jan':'')+(f.finish.value<f.t.value?' (+1 day)':'')])
+  recap.hidden=n===0
+  recap.innerHTML=rows.filter(r=>r[1]).map(([icon,value])=>'<div>'+I(icon)+'<span>'+esc(value)+'</span></div>').join('')
   head.querySelector('h3').textContent=labels[n]
   back.hidden=!n;skip.hidden=n!==1&&n!==2;next.hidden=n===3;submit.hidden=n!==3
   if(n===3){
-   const place=f.p.value==='-1'?f.place.value:places[+f.p.value][0],activity=f.n.value.trim()||place
-   const k=f.iconChoice.value==='auto'?guessIcon(activity):f.iconChoice.value
-   review.innerHTML='<strong>'+I(k)+esc(activity)+'</strong>'+(activity===place?'':'<p>'+esc(place)+'</p>')+'<p>'+time(parseClock(f.t.value))+' – '+time(parseClock(f.finish.value))+(f.tomorrow?.checked?' · '+(6+day)+' Jan':'')+(f.finish.value<f.t.value?' (+1 day)':'')+'</p>'+(f.note.value?'<p>'+esc(f.note.value)+'</p>':'')+'<small>Travel time can shift your arrival.</small>'
+   review.innerHTML='<small>Travel time can shift your arrival.</small>'
   }
   modal.scrollTop=0
-  if(n===0)window.dispatchEvent(new Event('resize'))
+  if(n===0)dest.querySelector('.mapview')?.resizePicker?.()
   if(n)head.querySelector('h3').focus({preventScroll:true})
  }
  function advance(){
   if(step===0){
-   if(!f.p.value)return fail('Choose a search result, tap the map or select a saved place.')
+   if(!f.p.value||dest.querySelector('.mapbox').pendingSearch)return fail('Choose a search result or tap the map first.')
    if(f.p.value==='-1'&&(!f.place.value.trim()||!f.area.value.trim()||!form.reportValidity()))return fail('Check the name, area and pin for this destination.')
   }
   if(step===2){const length=(parseClock(f.finish.value)-parseClock(f.t.value)+1440)%1440;if(!length||length>720)return fail('Choose an end within 12 hours of the start.')}
@@ -353,7 +359,7 @@ const gripIcon='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
 const chevron='<svg class="foldIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
 function tripCard(s,mapPage){
  const canMove=movable(s)&&state.days[day].filter(movable).length>1
- const spot=esc(places[s.p][0]),name=esc(s.n)
+ const spot=esc([places[s.p][0],s.inside].filter(Boolean).join(' · ')),name=esc(s.n)
  const late=conflict(s)
  const finish=s.manualTime?s.t+(s.tripSpan??s.d):s.end
  const hasEnd=finish>plannedTime(s)&&(!isEnd(s)||departureTime(s))

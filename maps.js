@@ -15,6 +15,7 @@ function setLayer(on){
  if(satellite===on)return
  satellite=on;localStorage.setItem('klLayer',on?'hybrid':'roadmap')
  document.querySelectorAll('.mapLayers').forEach(g=>{g.firstElementChild.setAttribute('aria-pressed',String(!on));g.lastElementChild.setAttribute('aria-pressed',String(on))})
+ document.querySelectorAll('.layerTile').forEach(updateLayerTile)
  document.querySelectorAll('.mapview,.surface').forEach(v=>v.swapLayer?.())
 }
 function localUsage(){try{return JSON.parse(localStorage.getItem(usageKey)||'{}')}catch{return {}}}
@@ -186,12 +187,13 @@ async function searchProviders(q,typeahead,center){
 function settingsLink(container){const b=document.createElement('button');b.type='button';b.className='outline';b.textContent='TomTom settings';b.onclick=()=>{if(modal.open){modal.close();modal.classList.remove('closing');modal.inert=false}settings();modal.querySelector('details').open=true};container.append(b)}
 async function pickerMap(view,center,select,status){
  const {map,maplibre}=await createMap(view,center,15)
+ view.resizePicker=()=>map.resize()
  let marker=new maplibre.Marker({color:'#4a713a',draggable:true}).setLngLat([center.lng,center.lat]).addTo(map)
  const point=ll=>({lat:ll.lat,lng:ll.lng,adjust:true,name:'Dropped pin'})
  marker.on('dragend',()=>select(point(marker.getLngLat())))
  map.on('click',e=>select(point(e.lngLat)))
 
- map.on('error',e=>{if(view.isConnected)status.textContent=providerFailures.Tiles||'Map tiles unavailable. Check the TomTom key or connection. Search and coordinates still work.'})
+ map.on('error',e=>{if(view.isConnected)status.textContent=providerFailures.Tiles||'Map tiles unavailable. Check the TomTom key or connection. Search still works.'})
  const dialog=view.closest('dialog');let cleaned=false;const release=()=>{if(cleaned)return;cleaned=true;observer.disconnect();dialog?.removeEventListener('close',release);map.remove()};const observer=new MutationObserver(()=>{if(!view.isConnected)release()});dialog?.addEventListener('close',release,{once:true})
  observer.observe(document.body,{subtree:true,childList:true})
  return {pin(pt){if(Number.isFinite(pt.lat)&&Number.isFinite(pt.lng)){marker.setLngLat([pt.lng,pt.lat]);map.easeTo({center:[pt.lng,pt.lat],duration:reduceMotion()?0:450})}},map}
@@ -200,10 +202,11 @@ function mapBox(p,i,editor=false,j=day){
  const attrs=`class=mapbox data-day="${j}" data-p="${p}" data-i="${i}" data-editor="${editor}"`
  return editor?`<section ${attrs}><div class=mapbody></div></section>`:`<details ${attrs} ontoggle="if(this.open)mountMap(this)"><summary>${I('pin')} Map & search ${chevron}</summary><div class=mapbody></div></details>`
 }
-function refreshPicker(){
- const box=modal.querySelector('.mapbox'),id=+$('dest').value
- if(id>=0){const [name,area,lat,lng]=places[id];if(hasCoords(id))box.pickLocation?.({id,name,area,lat,lng});else box.querySelector('.mapstatus').textContent='Saved coordinates expired. Search this place again to update its pin.'}
- else modal.querySelector('[name=place]').focus()
+function updateLayerTile(btn){
+ const next=satellite?'Street':'Satellite'
+ btn.dataset.mode=next
+ btn.setAttribute('aria-label','Switch to '+next.toLowerCase()+' map')
+ btn.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>'+next
 }
 function fillPlace(c){
  const f=modal.querySelector('form').elements
@@ -219,6 +222,11 @@ let {p,i,editor,day:target}=box.dataset,place=places[p],body=box.querySelector('
 body.innerHTML=`<div class=row><input aria-label="Search places" type=search placeholder="Search places in Malaysia"><button type=button class=solid>Search</button></div><div class=hits></div><p class=mapstatus role=status>Loading TomTom map…</p>${mapLayers()}<div class=mapview></div><div class=pick></div><a target=_blank rel=noopener href="${openPlace(p)}">Open in Google Maps</a>`
 let el=q=>body.querySelector(q),input=el('input'),status=el('.mapstatus'),hits=el('.hits'),view=el('.mapview'),pick=el('.pick'),link=el('a')
 let timer
+const searchButton=el('button'),frame=document.createElement('div'),overlay=document.createElement('div'),tile=document.createElement('button')
+frame.className='pickerFrame';overlay.className='pickerOverlay';tile.className='layerTile';tile.type='button'
+tile.onclick=()=>setLayer(!satellite);updateLayerTile(tile)
+searchButton.setAttribute('aria-label','Search');searchButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>'
+el('.mapLayers').remove();overlay.append(input.parentElement,hits);frame.append(view,overlay,tile);body.prepend(frame)
 if(isEdit){
  const f=modal.querySelector('form').elements
  if(f.p.value!==''&&+f.p.value>=0){let id=+f.p.value,[name,area,lat,lng]=places[id];selected={id,name,area,lat,lng}}
@@ -235,39 +243,33 @@ if(c.adjust&&selected){
  const custom=f?.p.value==='-1'
  c={...c,name:custom?f.place.value:selected.name,area:custom?f.area.value:selected.area,park:custom?f.park.value:places[selected.id]?.[4]}
 }
-selected=c;hits.replaceChildren();api?.pin({lat:c.lat,lng:c.lng})
+box.pendingSearch=false;selected=c;hits.replaceChildren();api?.pin({lat:c.lat,lng:c.lng})
 link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.id!==undefined?destination(c.id):c.lat+','+c.lng)
 if(isEdit){
  fillPlace(c)
  input.value=c.name;input.blur()
- status.textContent=api?'Selected. Drag the pin or tap the map to adjust.':'Selected. You can adjust the coordinates.'
+ status.textContent=api?'Drag the pin or tap to adjust.':'Location selected.'
  pick.replaceChildren()
- if(c.id!==undefined){
-  const adjust=document.createElement('button')
-  adjust.type='button';adjust.className='outline';adjust.textContent='Adjust coordinates'
-  adjust.onclick=()=>{choose({lat:c.lat,lng:c.lng,adjust:true});modal.querySelector('[name=lat]').focus()}
-  pick.append(adjust)
- }
  return
 }
 pick.innerHTML=`<strong>${esc(c.name)}</strong><p>${esc(c.address||[c.lat.toFixed(5),c.lng.toFixed(5)].join(', '))}</p><div class=row><button type=button class=solid>${isEdit?'Use this location':'Replace location'}</button>${!isEdit?'<button type=button class=outline>Add as stop</button>':''}</div>`
 function startEdit(index){day=+target;render();edit(index,selected)};pick.querySelector('button').onclick=()=>isEdit?fillPlace(selected):startEdit(+i)
 if(pick.querySelector('.outline'))pick.querySelector('.outline').onclick=()=>startEdit(-1)
 }
-function results(items){hits.replaceChildren();hits.scrollTop=0;for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+' · '+esc(c.source||'Saved place')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.lookup)){const credit=document.createElement('small');credit.innerHTML=(items.some(c=>c.source==='TomTom')?'Search data © TomTom':'')+(items.some(c=>c.source==='Geoapify')?' · <a href="https://www.geoapify.com/" target="_blank" rel="noopener" style="display:inline;padding:0;min-height:0;border:0;background:none;font-size:inherit">Powered by Geoapify</a> · © OpenStreetMap contributors':'');credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
+function results(items){hits.replaceChildren();hits.scrollTop=0;for(let c of items){let btn=document.createElement('button');btn.type='button';btn.innerHTML=esc(c.name)+'<small>'+esc(c.address||c.area||'')+' · '+esc(c.source||'Itinerary')+'</small>';btn.onclick=()=>choose(c);hits.append(btn)}if(items.some(c=>c.lookup)){const credit=document.createElement('small');credit.innerHTML=(items.some(c=>c.source==='TomTom')?'Search data © TomTom':'')+(items.some(c=>c.source==='Geoapify')?' · <a href="https://www.geoapify.com/" target="_blank" rel="noopener" style="display:inline;padding:0;min-height:0;border:0;background:none;font-size:inherit">Powered by Geoapify</a> · © OpenStreetMap contributors':'');credit.style.cssText='display:block;color:#4d3324;padding:5px';hits.append(credit)}}
 let seq=0
 function local(q){return rankPlaces(places.map(([name,area,lat,lng],id)=>({name,area,lat,lng,id})).filter(c=>hasCoords(c.id)),q).slice(0,6)}
 function suggest(){
  clearTimeout(timer)
  if(searchConfigured()&&!manualSearch()&&input.value.trim().length>=3)timer=setTimeout(()=>{if(box.isConnected&&(isEdit||box.open))search(true)},400)
 }
-input.oninput=()=>{seq++;status.textContent="";pick.replaceChildren();results(local(input.value.trim()));suggest()}
+input.oninput=()=>{box.pendingSearch=true;seq++;status.textContent="";pick.replaceChildren();results(local(input.value.trim()));suggest()}
 input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search()}}
 async function search(typeahead=false){
  clearTimeout(timer);const q=input.value.trim(),n=++seq
  if(!q)return input.focus()
  const found=local(q);results(found)
- if(!searchConfigured()){status.textContent='Add a TomTom or Geoapify key in Settings to search online. Saved places and coordinates still work.';return}
+ if(!searchConfigured()){status.textContent='Add a TomTom or Geoapify key in Settings to search online. You can still search your itinerary.';return}
  status.textContent='Searching '+[localStorage.getItem(keyName)?'TomTom':'',localStorage.getItem(geoKey)?'Geoapify':''].filter(Boolean).join(' and ')+'…'
  const center=api?.map?.getCenter()
  const response=await searchProviders(q,typeahead===true,center?{lat:center.lat,lng:center.lng}:undefined)
@@ -276,11 +278,11 @@ async function search(typeahead=false){
  results(distinctSearch(rankPlaces([...found,...remote],q,center||undefined)))
  status.textContent=(remote.length?'Choose a result to pin it.':'No online results. Try a more specific name or address.')+(!localStorage.getItem(geoKey)?' Add Geoapify in Settings for more results.':'')+(errors.length?' '+errors.join(' '):'')
 }
-el('button').onclick=search;input.onfocus=()=>input.select()
+searchButton.onclick=search;input.onfocus=()=>input.select()
 let center=hasCoords(+p)?{lat:place[2],lng:place[3]}:{lat:3.139,lng:101.687};if(isEdit&&$('dest').value==='-1'){let f=modal.querySelector('form').elements;if(f.lat.value&&f.lng.value)center={lat:+f.lat.value,lng:+f.lng.value}}
 if(selected&&Number.isFinite(selected.lat)&&Number.isFinite(selected.lng))center={lat:selected.lat,lng:selected.lng}
 if(selected)input.value=selected.name
-if(!localStorage.getItem(keyName)){status.textContent='Add your TomTom key for the map. You can still search using Geoapify if configured.';settingsLink(view);return}
+if(!localStorage.getItem(keyName)){tile.hidden=true;status.textContent='Add your TomTom key for the map. You can still search using Geoapify if configured.';settingsLink(view);return}
 try{api=await pickerMap(view,center,choose,status);if(selected)api.pin(selected);status.textContent=(manualSearch()?'Tap the map or press Search.':'Type to search or tap the map.')+(!localStorage.getItem(geoKey)?' Add Geoapify in Settings to search more destinations.':'')}
 catch(error){status.textContent=error.message;settingsLink(view)}
 }
@@ -529,7 +531,7 @@ box.selectStop=i=>{
  if(i<0){hideCard();if(viewer)fit(true);return}
  const s=a[i]
  card.hidden=false
- card.innerHTML=`<div class="row between"><strong class="row"><span class=stepNo>${i+1}</span>${stopTime(s)}</strong><div class=row>${editBtn(s)}<button class=icon aria-label="Close stop details">${I('x')}</button></div></div>${field('Location','<strong>'+esc(places[s.p][0])+'</strong>')}${field('Activity',esc(s.n))}${departureTime(s)?'<small>Departure time</small>':''}${conflict(s)?'<p class=timingAlert>'+conflict(s)+'</p>':''}`
+ card.innerHTML=`<div class="row between"><strong class="row"><span class=stepNo>${i+1}</span>${stopTime(s)}</strong><div class=row>${editBtn(s)}<button class=icon aria-label="Close stop details">${I('x')}</button></div></div>${field('Location','<strong>'+esc([places[s.p][0],s.inside].filter(Boolean).join(' · '))+'</strong>')}${field('Activity',esc(s.n))}${departureTime(s)?'<small>Departure time</small>':''}${conflict(s)?'<p class=timingAlert>'+conflict(s)+'</p>':''}`
  card.querySelector('[aria-label="Close stop details"]').onclick=hideCard
  surface.style.setProperty('--cardSpace',card.offsetHeight+38+'px')
  if(!reduceMotion())card.animate([{opacity:0,transform:'translateY(14px) scale(.98)'},{opacity:1,transform:'none'}],{duration:300,easing:'cubic-bezier(.16,1,.3,1)'})
