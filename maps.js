@@ -47,7 +47,7 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(mapKey(keyName)||mapKey(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['night','Midnight'],['soft','Fal & Fal pastels'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['night','Midnight'],['soft','Fal & Fal pastels'],['matchaBrown','Matcha Brown'],['matchaStrawberry','Matcha Strawberry'],['strawberryChocolate','Strawberry Chocolate'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 const keyFields=[[keyName,'mapsKey','clearKey'],[geoKey,'geoKey','clearGeoKey']]
 function writeKey(key,value){
  if(value)localStorage.setItem(key,value)
@@ -118,6 +118,25 @@ function tintStyle(style){
  }
  return style
 }
+const mapPalettes={
+ matchaBrown:{land:'#f4f3de',blocks:'#e9edcf',buildings:'#d6bda4',trees:'#95b17a',parks:'#bbd394',water:'#9ecfc5',major:'#a56b49',minor:'#fff8e8',edge:'#c49c76',text:'#513529',poi:'#476039'},
+ matchaStrawberry:{land:'#fff6f0',blocks:'#fbe9e4',buildings:'#f2c5d2',trees:'#93ba79',parks:'#c6e1a4',water:'#acd9d2',major:'#dc7095',minor:'#fffdf4',edge:'#d999ab',text:'#3c5531',poi:'#9f395d'},
+ strawberryChocolate:{land:'#fff2ee',blocks:'#fae1e5',buildings:'#deb6a7',trees:'#c69b88',parks:'#ebbdc5',water:'#b4d5df',major:'#a05543',minor:'#ffcfde',edge:'#cf8299',text:'#563127',poi:'#a33359'}
+}
+function paintPalette(l,id,p,c,hybrid,road){
+ if(l.type==='background')p['background-color']=c.land
+ if(l.type==='fill'){
+  p['fill-color']=/water|ocean|lake|river/.test(id)?c.water:/building/.test(id)?c.buildings:/forest|wood/.test(id)?c.trees:/park|grass|garden|green|vegetation/.test(id)?c.parks:/residential|urban|commercial/.test(id)?c.blocks:c.land
+ }
+ if(l.type==='line'&&road.test(id)){
+  const outline=/case|casing|outline|border/.test(id)
+  p['line-color']=outline?c.edge:/motorway|highway|trunk|primary/.test(id)?c.major:c.minor
+ }
+ if(l.type==='symbol'&&l.layout?.['text-field']&&!/shield/.test(id)){
+  const poi=/poi|amenity|shop|hotel|restaurant|station|transit|attraction/.test(id)
+  Object.assign(p,{'text-color':hybrid?c.land:poi?c.poi:c.text,'text-halo-color':hybrid?c.text:c.land,'text-halo-width':1.5})
+ }
+}
 const streetStyles=new Map()
 async function styledMap(){
  const hybrid=satellite,theme=mapTheme(),dark=hybrid||theme==='night'
@@ -142,6 +161,7 @@ async function styledMap(){
    p['line-color']=outline?(dark?'#402338':'#d89aad'):/motorway|highway|trunk|primary/.test(id)?'#f69abd':dark?'#ba7998':'#ffd6e3'
    if(hybrid)p['line-opacity']=outline?.9:.68
   }
+  if(mapPalettes[theme])paintPalette(l,id,p,mapPalettes[theme],hybrid,road)
   if(l.type!=='symbol')continue
   const poi=/poi|point.of.interest|amenity|shop|hotel|restaurant|station|transit|attraction/.test(id)
   if(poi&&l.layout?.['icon-image']){
@@ -149,7 +169,7 @@ async function styledMap(){
    l.layout['icon-padding']=1
    if(l.layout['text-field']){l.layout['text-optional']=true;l.layout['icon-optional']=true}
   }
-  if(dark&&l.layout?.['text-field']&&!/shield/.test(id))Object.assign(p,{'text-color':poi?'#ffe0ee':'#f9fbff','text-halo-color':'#101e30','text-halo-width':1.5})
+  if(!mapPalettes[theme]&&dark&&l.layout?.['text-field']&&!/shield/.test(id))Object.assign(p,{'text-color':poi?'#ffe0ee':'#f9fbff','text-halo-color':'#101e30','text-halo-width':1.5})
  }
  return style
 }
@@ -189,8 +209,6 @@ function routePlane(map,w,h){
  const extent=Math.min(8*Math.max(w,h),Math.ceil(Math.max(...corners.map(p=>Math.hypot(p.x,p.y))))+90)
  return {matrix,local,extent,origin,scale}
 }
-// Sample only visible stretches. Adjacent lanes use the earliest leg's
-// normal even when the later journey travels in the opposite direction.
 // Public Mapzen Terrarium tiles. Only coarse tile indices leave the browser.
 const terrainTiles=new Map()
 function terrainTile(x,y){
@@ -255,9 +273,11 @@ function overviewPath(points,zoom){
   return {...p,x:x/sum,y:y/sum}
  })
 }
-function groundLanes(legs,local,extent,r,zoom=15,tilt=0){
- const gap=2.6*r+2,step=gap*.42,grid=new Map(),runs=[]
- const key=(x,y)=>x*1000000+y
+// A leg keeps its own deck for its full length. Never displace the road
+// horizontally to resolve conflicts with other journeys.
+function groundLanes(legs,local,extent,r,zoom=15){
+ const runs=[],step=2*r+2
+ const rise=Math.min(2*r+10,94/Math.max(1,legs.length-1))
  for(const [id,leg] of legs.entries()){
   let prev,total=0,run=null
   for(const coord of leg.coords){
@@ -276,55 +296,15 @@ function groundLanes(legs,local,extent,r,zoom=15,tilt=0){
     const n=Math.ceil((hi-lo)*len/step)
     for(let j=run.coords.length?1:0;j<=n;j++){
      const t=lo+(hi-lo)*j/n,x=prev.x+t*dx,y=prev.y+t*dy
-     const gx=Math.floor(x/gap),gy=Math.floor(y/gap)
-     const q={x,y,gx,gy,id,alt:prev.alt+t*(p.alt-prev.alt),u:dx/len,v:dy/len,d:total+t*len}
-     run.coords.push(q)
-     const index=key(gx,gy)
-     if(!grid.has(index))grid.set(index,[])
-     grid.get(index).push(q)
+     const alt=prev.alt+t*(p.alt-prev.alt)
+     run.coords.push({x,y,d:total+t*len,z:3+id*rise+18*Math.tanh(alt/1050)})
     }
    }
    if(hi<1||hi<=lo)run=null
    total+=len;prev=p
   }
  }
- for(const run of runs)for(const p of run.coords){
-  const near=new Map([[p.id,p]])
-  let crossing=0
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
-   const cell=grid.get(key(p.gx+i,p.gy+j))
-   if(!cell)continue
-   for(const q of cell){
-    if(p.id===q.id)continue
-    if(Math.abs(p.u*q.u+p.v*q.v)<.88){
-     if(p.id>q.id)crossing=Math.max(crossing,1-Math.hypot(q.x-p.x,q.y-p.y)/(gap*1.5))
-     continue
-    }
-    if(Math.abs((q.x-p.x)*p.u+(q.y-p.y)*p.v)>step)continue
-    const dist=(q.x-p.x)**2+(q.y-p.y)**2,old=near.get(q.id)
-    if(dist<gap*gap&&(!old||dist<(old.x-p.x)**2+(old.y-p.y)**2))near.set(q.id,q)
-   }
-  }
-  const ids=[...near.keys()].sort((a,b)=>a-b),axis=near.get(ids[0])
-  let offset=(ids.indexOf(p.id)-(ids.length-1)/2)*gap*(1+1.3*tilt*tilt)
-  for(const q of near.values())offset+=((q.y-p.y)*axis.u-(q.x-p.x)*axis.v)/ids.length
-  p.ox=-axis.v*offset;p.oy=axis.u*offset
-  p.level=Math.max(ids.indexOf(p.id),crossing*1.5)
- }
- for(const run of runs){
-  const pts=run.coords
-  run.coords=pts.map((p,i)=>{
-   let x=0,y=0,sum=0,lift=0
-   for(let j=Math.max(0,i-3);j<=Math.min(i+3,pts.length-1);j++){
-    const weight=4-Math.abs(i-j)
-    x+=weight*pts[j].ox;y+=weight*pts[j].oy;sum+=weight;lift+=weight*pts[j].level
-   }
-   const taper=Math.min(1,(p.d-pts[0].d)/gap,(pts.at(-1).d-p.d)/gap)
-   const terrain=18*Math.tanh(p.alt/1050)
-   return {x:p.x+x*taper/sum,y:p.y+y*taper/sum,d:p.d,z:taper*(terrain+lift/sum*gap*.48)}
-  })
-  run.coords=overviewPath(run.coords,zoom)
- }
+ for(const run of runs)run.coords=overviewPath(run.coords,zoom)
  return runs
 }
 const driveVertex=`#version 300 es
@@ -341,8 +321,14 @@ out vec2 route;
 out vec3 ink;
 void main(){
  vec3 p=ground*vec3(position,1.);
- p.y-=heightPx*tilt;
- p.xy+=shadow*vec2(1.,1.9+heightPx*.12);
+ // The ground shadow and the raised deck share identical road coordinates.
+ float lift=heightPx*tilt;
+ if(shadow>1.5){p.xy+=vec2(.6,1.4+lift*.025);}
+ else {
+  p.y-=lift;
+  if(shadow>.5)p.y+=1.8*tilt;
+ }
+ if(path.x<0.)p.x+=path.y*p.z;
  gl_Position=vec4(p.xy/viewport*vec2(2.,-2.)+vec2(-1.,1.)*p.z,0.,p.z);
  route=path;ink=color;
 }`
@@ -368,7 +354,9 @@ float tint(float repeatPx){
  return white;
 }
 void main(){
- if(shadow>0.){pixel=vec4(0.,0.,0.,.19);return;}
+ if(shadow>1.5){pixel=vec4(0.,0.,0.,.14);return;}
+ if(route.x<0.){pixel=vec4(ink*.42,.62);return;}
+ if(shadow>.5){pixel=vec4(ink*.48,1.);return;}
  float white=mix(tint(period),tint(period*.5),blendScale);
  pixel=vec4(mix(ink,vec3(1.),white),1.);
 }`
@@ -388,6 +376,12 @@ function driveMesh(legs,r){
   }
   if(points.length<2)continue
   const vertex=(x,y,d,t,z)=>line.push(x,y,d,t,...rgb,z)
+  // Thin vertical ties keep each deck visually anchored at its actual stops.
+  for(const p of [points[0],points.at(-1)]){
+   const tie=(side,z)=>vertex(p.x,p.y,-1,side,z)
+   tie(-1,0);tie(1,0);tie(1,p.z)
+   tie(-1,0);tie(1,p.z);tie(-1,p.z)
+  }
   function fan(a,start,sweep){
    const n=Math.ceil(Math.abs(sweep)*5)
    for(let j=0;j<n;j++){
@@ -475,12 +469,12 @@ function installDriveLayer(map,features){
    gl.uniform1f(radiusLoc,scale.radius)
    const plane=routePlane(map,w,h)
    const m=plane.matrix,shift=cache&&plane.local(cache.origin)
-   if(cache&&cache.tilt===tilt&&cache.scale===plane.scale&&Math.max(Math.abs(shift.x),Math.abs(shift.y))+plane.extent<=cache.extent){
+   if(cache&&cache.scale===plane.scale&&Math.max(Math.abs(shift.x),Math.abs(shift.y))+plane.extent<=cache.extent){
     // Translate the cached ground mesh while panning, pitching or rotating.
     for(let i=0;i<3;i++)m[i+6]+=m[i]*shift.x+m[i+3]*shift.y
    }else{
-    cache={tilt,origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
-    const mesh=driveMesh(groundLanes(legs,plane.local,cache.extent,scale.radius,zoom,tilt),scale.radius)
+    cache={origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
+    const mesh=driveMesh(groundLanes(legs,plane.local,cache.extent,scale.radius,zoom),scale.radius)
     bind(buffer)
     gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
     count=mesh.vertices.length/8;ranges=mesh.ranges
@@ -492,6 +486,8 @@ function installDriveLayer(map,features){
   last=now
   gl.uniform1f(offset,motion.matches?0:phase)
   bind(buffer)
+  gl.uniform1f(shadowLoc,2)
+  gl.drawArrays(gl.TRIANGLES,0,count)
   for(const [start,size] of ranges){
    gl.uniform1f(shadowLoc,1);gl.drawArrays(gl.TRIANGLES,start,size)
    gl.uniform1f(shadowLoc,0);gl.drawArrays(gl.TRIANGLES,start,size)
@@ -517,7 +513,7 @@ function installDriveLayer(map,features){
   if(source){
    const note=document.createElement('small')
    note.style.display='block'
-   note.textContent=range?'Estimated terrain · '+range.min+'–'+range.max+' m · ':'Terrain unavailable · Visual layers only'
+   note.textContent=(legs.length>1?'Higher lines show later drives. ':'')+(range?'Estimated terrain · '+range.min+'–'+range.max+' m · ':'Terrain unavailable · Visual layers only')
    if(range){
     const credit=document.createElement('a')
     credit.href='https://github.com/tilezen/joerd/blob/master/docs/attribution.md'
