@@ -137,6 +137,12 @@ function paintPalette(l,id,p,c,hybrid,road){
   Object.assign(p,{'text-color':hybrid?c.land:poi?c.poi:c.text,'text-halo-color':hybrid?c.text:c.land,'text-halo-width':1.5})
  }
 }
+// Mute the basemap after palette selection, preserving contrast and opacity.
+function mutedRoad(hex){
+ const rgb=hex.slice(1).match(/../g).map(c=>parseInt(c,16))
+ const grey=.21*rgb[0]+.72*rgb[1]+.07*rgb[2]
+ return '#'+rgb.map(v=>Math.round(.55*v+.45*grey).toString(16).padStart(2,'0')).join('')
+}
 const streetStyles=new Map()
 async function styledMap(){
  const hybrid=satellite,theme=mapTheme(),dark=hybrid||theme==='night'
@@ -166,6 +172,7 @@ async function styledMap(){
    }
   }
   if(mapPalettes[theme])paintPalette(l,id,p,mapPalettes[theme],hybrid,road)
+  if(l.type==='line'&&road.test(id))p['line-color']=mutedRoad(p['line-color'])
   if(l.type!=='symbol')continue
   const poi=/poi|point.of.interest|amenity|shop|hotel|restaurant|station|transit|attraction/.test(id)
   if(poi&&l.layout?.['icon-image']){
