@@ -386,7 +386,7 @@ void main(){
  gl_Position=vec4(p.xy/viewport*vec2(2.,-2.)+vec2(-1.,1.)*p.z,0.,p.z);
  route=path;ink=color;
  // A longer sightline through the curved edges gives them more opacity.
- if(shadow>2.5 && shadow<3.5 && path.x>=0.){
+ if(shadow>2.5 && path.x>=0. && (shadow<3.5 || shadow>4.5)){
   vec2 normal=vec2(cos(path.y),sin(path.y));
   vec2 across=normalize(vec2(ground[0].x,ground[1].x)-viewport.x*.5*vec2(ground[0].z,ground[1].z));
   float edge=abs(dot(normal,across));
@@ -415,12 +415,8 @@ float tint(float repeatPx){
  return white;
 }
 void main(){
- if(shadow>3.5){
-  // Same hue as the leg. The ground halo remains visible in overhead view.
-  float alpha=shadow>4.5 ? .50*(1.-smoothstep(0.,.70,route.x))
-                        : .52*(1.-smoothstep(radius,radius+8.,abs(route.y)));
-  pixel=vec4(ink*alpha,alpha);return;
- }
+ // Crisp coin-style rim under the selected line. No lateral glow.
+ if(shadow>3.5 && shadow<4.5){pixel=vec4(1.);return;}
  if(shadow>2.5){
   // Negative height tags the solid coin. The column uses premultiplied alpha.
   if(route.x<0.){pixel=vec4(ink*route.y,1.);return;}
@@ -539,19 +535,30 @@ function hitDrives(runs,m,tilt,point){
 }
 function driveHighlight(runs,id,r){
  const selected=runs.filter(run=>run.id===id)
- const halo=driveMesh(selected,r+8).vertices
+ const rim=driveMesh(selected,r+1.1).vertices
  const wall=[]
  for(const {coords,rgb} of selected){
-  const put=(p,h)=>wall.push(p.x,p.y,h,0,...rgb,p.z+54*h)
-  for(let i=1;i<coords.length;i++){
-   const a=coords[i-1],b=coords[i]
-   put(a,0);put(b,0);put(b,.70)
-   put(a,0);put(b,.70);put(a,.70)
+  // Sweep the stop column along both edges of the selected road. Adjacent
+  // sections share their cross-section so bends have no internal end caps.
+  const sections=[]
+  for(let i=0;i<coords.length;i++){
+   const p=coords[i],a=coords[i-1]||p,b=coords[i+1]||p
+   const normal=Math.atan2(b.y-a.y,b.x-a.x)+Math.PI/2
+   sections.push([1,-1].map(sign=>({
+    x:p.x+sign*r*Math.cos(normal),y:p.y+sign*r*Math.sin(normal),
+    z:p.z,angle:normal+(sign<0?Math.PI:0)
+   })))
+  }
+  const put=(p,h)=>wall.push(p.x,p.y,h,p.angle,...rgb,p.z+54*h)
+  for(let i=1;i<sections.length;i++)for(let side=0;side<2;side++){
+   const a=sections[i-1][side],b=sections[i][side]
+   put(a,0);put(b,0);put(b,1)
+   put(a,0);put(b,1);put(a,1)
   }
  }
- const vertices=new Float32Array(halo.length+wall.length)
- vertices.set(halo);vertices.set(wall,halo.length)
- return {vertices,base:halo.length/8,side:wall.length/8}
+ const vertices=new Float32Array(rim.length+wall.length)
+ vertices.set(rim);vertices.set(wall,rim.length)
+ return {vertices,base:rim.length/8,side:wall.length/8}
 }
 function installDriveLayer(map,features,pins,refreshLabels){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
@@ -570,7 +577,7 @@ function installDriveLayer(map,features,pins,refreshLabels){
  }
  // Resolve the existing CSS colours (including generated HSL) once per leg.
  const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
- const glow=gl.createBuffer()
+ const beamBuffer=gl.createBuffer()
  let chosen=-1,runs=[],projection,highlight
  function selectLeg(id){
   chosen=id;highlight=null;schedule()
@@ -668,15 +675,18 @@ function installDriveLayer(map,features,pins,refreshLabels){
   }
   for(const [start,size,id] of ranges)if(id!==chosen)stroke(start,size)
   if(chosen!==-1){
-   bind(glow)
+   bind(beamBuffer)
    if(!highlight){
     highlight=driveHighlight(runs,chosen,scale.radius)
     gl.bufferData(gl.ARRAY_BUFFER,highlight.vertices,gl.DYNAMIC_DRAW)
    }
    gl.uniform1f(shadowLoc,4);gl.drawArrays(gl.TRIANGLES,0,highlight.base)
-   gl.uniform1f(shadowLoc,5);gl.drawArrays(gl.TRIANGLES,highlight.base,highlight.side)
    bind(buffer)
-   for(const [start,size,id] of ranges)if(id===chosen)stroke(start,size)
+   for(const [start,size,id] of ranges)if(id===chosen){
+    gl.uniform1f(shadowLoc,0);gl.drawArrays(gl.TRIANGLES,start,size)
+   }
+   bind(beamBuffer)
+   gl.uniform1f(shadowLoc,5);gl.drawArrays(gl.TRIANGLES,highlight.base,highlight.side)
   }
   bind(coins);gl.uniform1f(shadowLoc,3)
   gl.drawArrays(gl.TRIANGLES,0,coinCount)
@@ -692,7 +702,7 @@ function installDriveLayer(map,features,pins,refreshLabels){
  map.once('remove',()=>{
   removed=true;cancelAnimationFrame(frame);observer.disconnect()
   map.off('click',pick);host.removeEventListener('keydown',escape)
-  delete host.clearDrive;gl.deleteBuffer(glow)
+  delete host.clearDrive;gl.deleteBuffer(beamBuffer)
   motion.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
   gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteBuffer(coins);canvas.remove()
