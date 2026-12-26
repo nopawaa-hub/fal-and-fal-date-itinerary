@@ -1306,3 +1306,27 @@ async function start(){
 }
 start().catch(e=>{if(!disposed){msg.textContent=e.message;settingsLink(canvas)}})
 }
+
+;(() => {
+ const dates=document.getElementById('tabs'),header=document.querySelector('header')
+ if(!dates||!header)return
+ function measure(){
+  const h=Math.ceil(header.getBoundingClientRect().height)
+  const style=document.documentElement.style
+  style.setProperty('--fal-head',h+'px')
+  style.setProperty('--fal-stack',(h+dates.offsetHeight+12)+'px')
+ }
+ measure()
+ const resize=new ResizeObserver(measure)
+ resize.observe(header);resize.observe(dates)
+ let timer
+ function wake(){
+  clearTimeout(timer)
+  dates.classList.remove('dateIdle')
+  timer=setTimeout(()=>dates.classList.add('dateIdle'),3000)
+ }
+ for(const event of ['pointerdown','focusin','click','keydown'])dates.addEventListener(event,wake,true)
+ document.getElementById('nav')?.addEventListener('click',wake,true)
+ window.addEventListener('pageshow',wake)
+ wake()
+})()
