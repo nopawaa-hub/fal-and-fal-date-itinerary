@@ -273,11 +273,56 @@ function overviewPath(points,zoom){
   return {...p,x:x/sum,y:y/sum}
  })
 }
-// A leg keeps its own deck for its full length. Never displace the road
-// horizontally to resolve conflicts with other journeys.
+// Shared endpoints stay on the terrain. Only the later traversal rises locally.
+function terrainZ(alt=0){return 3+18*Math.tanh(alt/1050)}
+function liftOverlaps(runs,r){
+ const grid=new Map(),cell=2*r,rise=1.15*r
+ const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
+ const key=(x,y)=>x*1048576+y
+ for(const run of runs){
+  const pts=run.coords,first=pts[0],last=pts.at(-1)
+  if(pts.length<2)continue
+  // Nearby segments share a channel. Ignore ordinary joins at a common stop.
+  for(const p of pts){
+   const ix=Math.floor(p.x/cell),iy=Math.floor(p.y/cell)
+   p.lift=0
+   if((run.start&&p.d-first.d<cell)||(run.end&&last.d-p.d<cell))continue
+   for(let x=ix-1;x<=ix+1;x++)for(let y=iy-1;y<=iy+1;y++){
+    const bucket=grid.get(key(x,y))
+    if(!bucket)continue
+    for(const q of bucket){
+     if(q.id===run.id)continue
+     const distance=Math.hypot(q.x-p.x,q.y-p.y)
+     const weight=ease((cell-distance)/r)
+     p.lift=Math.max(p.lift,(q.lift+rise)*weight)
+    }
+   }
+  }
+  // Ease over path distance, independent of the routing service's vertex density.
+  // Keep the approach and departure level at each actual stop.
+  const ramp=44+5*r
+  for(let i=0;i<pts.length;i++){
+   const p=pts[i]
+   let lift=p.lift
+   for(const dir of [-1,1])for(let j=i+dir;pts[j];j+=dir){
+    const q=pts[j],gap=Math.abs(q.d-p.d)
+    if(gap>=ramp)break
+    lift=Math.max(lift,q.lift*ease(1-gap/ramp))
+   }
+   const approach=run.start?p.d-first.d:Infinity
+   const departure=run.end?last.d-p.d:Infinity
+   p.extra=lift*ease((Math.min(approach,departure)-cell)/ramp)
+   p.z+=p.extra
+  }
+  for(const p of pts){
+   const k=key(Math.floor(p.x/cell),Math.floor(p.y/cell))
+   if(!grid.has(k))grid.set(k,[])
+   grid.get(k).push({x:p.x,y:p.y,id:run.id,lift:p.extra})
+  }
+ }
+}
 function groundLanes(legs,local,extent,r,zoom=15){
- const runs=[],step=2*r+2
- const rise=2*r // One stroke width per level, measured centre to centre.
+ const runs=[],step=1.35*r
  for(const [id,leg] of legs.entries()){
   let prev,total=0,run=null
   for(const coord of leg.coords){
@@ -292,19 +337,21 @@ function groundLanes(legs,local,extent,r,zoom=15){
     lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
    }
    if(hi>lo){
-    if(!run||lo>0){run={rgb:leg.rgb,coords:[],id};runs.push(run)}
+    if(!run||lo>0){run={rgb:leg.rgb,coords:[],id,start:total===0&&lo===0};runs.push(run)}
     const n=Math.ceil((hi-lo)*len/step)
     for(let j=run.coords.length?1:0;j<=n;j++){
      const t=lo+(hi-lo)*j/n,x=prev.x+t*dx,y=prev.y+t*dy
      const alt=prev.alt+t*(p.alt-prev.alt)
-     run.coords.push({x,y,d:total+t*len,z:3+id*rise+18*Math.tanh(alt/1050)})
+     run.coords.push({x,y,d:total+t*len,z:terrainZ(alt)})
     }
    }
    if(hi<1||hi<=lo)run=null
    total+=len;prev=p
   }
+  if(run)run.end=true
  }
  for(const run of runs)run.coords=overviewPath(run.coords,zoom)
+ liftOverlaps(runs,r)
  return runs
 }
 const driveVertex=`#version 300 es
@@ -325,7 +372,7 @@ void main(){
  float lift=heightPx*tilt;
  if(shadow>2.5){
   // Extrude along the camera's projected world-up axis, including foreshortening.
-  float depth=heightPx*sqrt(max(0.,1.-tilt*tilt))*length(vec2(ground[0].z,ground[1].z))/max(.001,tilt);
+  float depth=max(0.,path.x)*54.*sqrt(max(0.,1.-tilt*tilt))*length(vec2(ground[0].z,ground[1].z))/max(.001,tilt);
   p.z-=depth;
   p.xy-=vec2(0.,lift)+viewport*.5*depth;
  }else if(shadow>1.5){p.xy+=vec2(.6,1.4+lift*.025);}
@@ -428,14 +475,14 @@ function driveMesh(legs,r){
 }
 function stopMesh(stops,local,extent){
  const out=[],sides=48,radius=8,thickness=2.6,height=54
- for(const {point,rgb} of stops){
+ for(const {point,rgb,z=3} of stops){
   const {x,y}=local(point)
   if(Math.max(Math.abs(x),Math.abs(y))>extent)continue
   const ring=Array.from({length:sides},(_,i)=>{
    const a=i*2*Math.PI/sides
    return [x+radius*Math.cos(a),y+radius*Math.sin(a),.62+.14*Math.cos(a),a]
   })
-  const vertex=([u,v],z,t,shade)=>out.push(u,v,t,shade,...rgb,z)
+  const vertex=([u,v],dz,t,shade,color=rgb)=>out.push(u,v,t,shade,...color,z+dz-thickness)
   function wall(a,b,beam){
    const put=(p,top)=>beam?vertex(p,thickness+height*top,top,p[3]):vertex(p,thickness*top,-1,p[2])
    put(a,0);put(b,0);put(b,1)
@@ -448,11 +495,18 @@ function stopMesh(stops,local,extent){
    vertex(ring[i],thickness,-1,1)
    vertex(ring[(i+1)%sides],thickness,-1,1)
   }
+  // White annulus sits on the coin face, outside the translucent column.
+  const rim=(p,outer)=>vertex(outer?[x+(p[0]-x)*1.23,y+(p[1]-y)*1.23]:p,thickness,-1,1,[1,1,1])
+  for(let i=0;i<sides;i++){
+   const a=ring[i],b=ring[(i+1)%sides]
+   rim(a,false);rim(a,true);rim(b,true)
+   rim(a,false);rim(b,true);rim(b,false)
+  }
   for(let i=0;i<sides;i++)wall(ring[i],ring[(i+1)%sides],true)
  }
  return new Float32Array(out)
 }
-function installDriveLayer(map,features,pins){
+function installDriveLayer(map,features,pins,refreshLabels){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
  if(!driving.length&&!pins.length)return false
  const canvas=document.createElement('canvas'),host=map.getContainer()
@@ -471,13 +525,14 @@ function installDriveLayer(map,features,pins){
  const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
  const coins=gl.createBuffer()
  let coinCount=0
- const stops=pins.map(({pt,stop})=>{
+ const stops=pins.map(pin=>{
+  const {pt,stop,stops}=pin
   swatch.fillStyle=pinColor(stop.i);swatch.fillRect(0,0,1,1)
-  return {point:groundPoint(pt.lng,pt.lat),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
+  return {pin,ids:stops.map(s=>s.p),point:groundPoint(pt.lng,pt.lat),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
  })
  const legs=driving.map(f=>{
   swatch.fillStyle=f.properties.ink;swatch.fillRect(0,0,1,1)
-  return {coords:f.geometry.coordinates.map(([lng,lat])=>groundPoint(lng,lat)),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
+  return {ends:f.properties.ends,coords:f.geometry.coordinates.map(([lng,lat])=>groundPoint(lng,lat)),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
  })
  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1'
  canvas.setAttribute('aria-hidden','true')
@@ -568,7 +623,7 @@ function installDriveLayer(map,features,pins){
   if(source){
    const note=document.createElement('small')
    note.style.display='block'
-   note.textContent=(legs.length>1?'Higher lines show later drives. ':'')+(range?'Estimated terrain · '+range.min+'–'+range.max+' m · ':'Terrain unavailable · Visual layers only')
+   note.textContent=(legs.length>1?'Later drives rise at overlaps. ':'')+(range?'Estimated terrain · '+range.min+'–'+range.max+' m · ':'Terrain unavailable · Visual layers only')
    if(range){
     const credit=document.createElement('a')
     credit.href='https://github.com/tilezen/joerd/blob/master/docs/attribution.md'
@@ -577,7 +632,18 @@ function installDriveLayer(map,features,pins){
    }
    source.after(note)
   }
-  cache=null;update()
+  // Share one endpoint elevation across arrivals, departures and repeat visits.
+  for(const stop of stops){
+   const ends=[]
+   for(const leg of legs)leg.ends.forEach((id,i)=>{
+    if(stop.ids.includes(id))ends.push(i?leg.coords.at(-1):leg.coords[0])
+   })
+   if(!ends.length)continue
+   const alt=ends[0][2]||0
+   for(const pt of ends)pt[2]=alt
+   stop.z=stop.pin.z=terrainZ(alt)
+  }
+  cache=null;update();refreshLabels()
  }).catch(()=>{})
  schedule()
  return true
@@ -1024,9 +1090,15 @@ if(!viewer||!project||!surface.clientWidth)return
 const w=surface.clientWidth,h=surface.clientHeight
 let occupied=[{l:w-54,r:w,t:0,b:94}],lines=''
 if(!card.hidden)occupied.push({l:card.offsetLeft,r:card.offsetLeft+card.offsetWidth,t:card.offsetTop,b:card.offsetTop+card.offsetHeight})
-const seen=[]
-for(const {pt,div} of pins){
+const seen=[],pinPlane=hasCoins?routePlane(viewer,w,h):null
+for(const {pt,div,z=3} of pins){
 const point=project(pt)
+if(point&&hasCoins){
+ const origin=pinPlane.origin,p=groundPoint(pt.lng,pt.lat)
+ const m=pinPlane.matrix,scale=pinPlane.scale
+ const depth=1+scale*((p[0]-origin[0])*m[2]+(p[1]-origin[1])*m[5])
+ if(depth>0)point.y-=z*Math.sin(viewer.getPitch()*Math.PI/180)/depth
+}
 if(!point||point.x<0||point.x>w||point.y<0||point.y>h){div.style.display='none';continue}
 div.style.display='flex'
 seen.push({...point,x:point.x,y:point.y,div,width:div.offsetWidth,height:div.offsetHeight})
@@ -1085,12 +1157,12 @@ async function start(){
  result?.legs.forEach(({coords:coordinates},index)=>{
   if(coordinates.length<2)return
   bounds.push(...coordinates)
-  features.push({type:'Feature',properties:{mode:sec.mode,ink:pinColor(sec.targets[index])},geometry:{type:'LineString',coordinates}})
+  features.push({type:'Feature',properties:{mode:sec.mode,ends:sec.ids.slice(index,index+2),ink:pinColor(sec.targets[index])},geometry:{type:'LineString',coordinates}})
  })
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
- hasCoins=installDriveLayer(map,features,pins)
+ hasCoins=installDriveLayer(map,features,pins,layout)
  const staticRoutes=hasCoins?features.filter(f=>f.properties.mode!=='DRIVE'):features
  function drawRoutes(){
  if(!staticRoutes.length)return
