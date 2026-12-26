@@ -494,3 +494,9 @@ dialog.budgetPicker{padding:0;width:min(460px,96vw);max-height:92dvh;overflow:hi
 .customExpenses .expense small{display:block;font-weight:400;margin-top:2px}
 .customExpenses .costLine{margin-top:12px;padding-bottom:6px}
 @media(max-width:480px){.customExpenses .solid{width:100%}}
+.expenseRow{display:flex;align-items:center;gap:4px;border-bottom:1px solid #efdfdf}
+.expenseRow .expense{min-width:0;flex:1;border-bottom:0;min-height:44px;gap:7px}
+.expenseRow .expense span{min-width:0}
+body .expenseRow .expenseDelete{flex:0 0 44px;width:44px;height:44px;color:#a32e50;border-radius:12px}
+body .expenseRow .expenseDelete:hover{background:#fbe1eb}
+body #modal .solid.confirmExpenseDelete{background:#a32e50;color:white}

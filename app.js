@@ -304,12 +304,35 @@ function chooseBudgetCategory(choices,field,custom,trigger){
 function customExpenses(){
  return itemsOf({items:state.customExpenses||[]}).filter(x=>typeof x.label==='string'&&(x.scope==='trip'||[0,1,2,3].includes(x.scope)))
 }
+function expenseRow(x,i,j){
+ const label=i===-1?x.label:x.name
+ return `<div class=expenseRow>
+ <button type=button class=expense onclick="editCosts(${i},${j})"><span>${esc(label)}${i===-1?'<small>'+esc(x.name)+'</small>':''}</span><strong>${rm(x.price)}</strong>${I('edit')}</button>
+ <button type=button class="icon expenseDelete" aria-label="Delete ${esc(label)} · ${rm(x.price)}" onclick="deleteExpense(${i},${j})">${I('trash')}</button></div>`
+}
+function deleteExpense(i,j){
+ const stop=i===-1?null:state.days[day][i]
+ if(i!==-1&&!stop)return
+ const list=stop?itemsOf(stop):customExpenses(),item=list[j]
+ if(!item)return
+ const label=stop?item.name:item.label
+ const context=stop?stop.n:item.scope==='trip'?'Whole trip':(5+item.scope)+' Jan'
+ show('Delete budget item?',`<p><b>${esc(label)} · ${rm(item.price)}</b></p><p class=note>${esc(context)}</p>
+ <button type=button class="outline full" onclick="dismissEditor()">Cancel</button>`,()=>{
+  list.splice(j,1)
+  if(stop){stop.items=list;delete stop.costs}
+  else state.customExpenses=list
+ })
+ const submit=modal.querySelector('form .solid')
+ submit.textContent='Delete item'
+ submit.classList.add('confirmExpenseDelete')
+}
 function customCard(entries){
  const group=scope=>{
   const list=entries.filter(x=>x.scope===scope)
   if(!list.length)return ''
   return `<div class="row between costLine"><b>${scope==='trip'?'Whole trip':(5+scope)+' Jan'}</b><b>${rm(subtotal({items:list}))}</b></div>
-  ${list.map(x=>`<button class=expense onclick="editCosts(-1,${entries.indexOf(x)})"><span>${esc(x.label)}<small>${esc(x.name)}</small></span><strong>${rm(x.price)}</strong>${I('edit')}</button>`).join('')}`
+  ${list.map(x=>expenseRow(x,-1,entries.indexOf(x))).join('')}`
  }
  return `<section class="panel customExpenses"><div class="row between"><h3>Custom expenses</h3><button class=solid onclick="editCosts(-1)">${I('plus')} Add custom budget</button></div>
  <p class=note>No stop needed. Whole-trip expenses count once in your trip total.</p>${group(day)}${group('trip')}</section>`
@@ -347,7 +370,7 @@ function editCosts(i,j=-1){
 }
 function costList(s,i){
  return `<div class=expenseGroup><div class=costStop><span>${esc(s.n)}<small>${esc(places[s.p][0])}</small></span><b>${rm(subtotal(s))}</b></div>
- ${itemsOf(s).map((x,j)=>`<button class=expense onclick="editCosts(${i},${j})"><span>${esc(x.name)}</span><strong>${rm(x.price)}</strong>${I('edit')}</button>`).join('')}
+ ${itemsOf(s).map((x,j)=>expenseRow(x,i,j)).join('')}
  <button class="outline full" onclick="editCosts(${i})">${I('plus')} Add budget</button></div>`
 }
 function editLimit(){
