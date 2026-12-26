@@ -153,286 +153,13 @@ async function styledMap(){
  }
  return style
 }
-// Screen-space distances keep the flow speed consistent across zoom levels.
-// Sample in screen pixels so separate lanes remain legible at every zoom.
-function routeLanes(raw){
- const grid=new Map(),samples=[],key=(x,y)=>x*100000+y
- for(const s of raw){
-  const len=s.end-s.start,n=Math.max(1,Math.ceil(len/4))
-  for(let i=0;i<n;i++){
-   const d=len*i/n,x=s.x+d*s.u,y=s.y+d*s.v
-   const p={x,y,u:s.u,v:s.v,id:s.id,ink:s.ink,gx:Math.floor(x/9),gy:Math.floor(y/9),d:s.start+d,length:len/n}
-   samples.push(p)
-   const k=key(p.gx,p.gy)
-   if(!grid.has(k))grid.set(k,[])
-   grid.get(k).push(p)
-  }
- }
- for(const p of samples){
-  const near=new Map([[p.id,p]])
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
-   const cell=grid.get(key(p.gx+i,p.gy+j))
-   if(!cell)continue
-   for(const q of cell){
-    if(near.has(q.id)||Math.abs(q.u*p.u+q.v*p.v)<.78)continue
-    if((q.x-p.x)**2+(q.y-p.y)**2<81)near.set(q.id,q)
-   }
-  }
-  const lanes=[...near.keys()].sort((a,b)=>a-b),axis=near.get(lanes[0])
-  const rank=lanes.indexOf(p.id),offset=(rank-(lanes.length-1)/2)*9
-  // Centre parallel carriageways before separating them so opposing offsets cannot cancel.
-  let centre=0
-  for(const q of near.values())centre+=((q.y-p.y)*axis.u-(q.x-p.x)*axis.v)/near.size
-  p.dx=-axis.v*(offset+centre);p.dy=axis.u*(offset+centre)
-  p.z=lanes.length>1?4+(axis.u>0?lanes.length-1-rank:rank)*7:0
- }
- return samples.map((p,i)=>{
-  let dx=0,dy=0,z=0,w=0
-  for(let j=Math.max(0,i-3);j<=Math.min(samples.length-1,i+3);j++){
-   const q=samples[j]
-   if(q.id!==p.id||Math.abs(q.d-p.d)>14)continue
-   const a=4-Math.abs(i-j)
-   dx+=a*q.dx;dy+=a*q.dy;z+=a*q.z;w+=a
-  }
-  return {...p,x:p.x+dx/w,y:p.y+dy/w,z:z/w}
- })
-}
-// Keep connected runs separate across viewport cuts and destination changes.
-function laneRuns(samples){
- const runs=[]
- for(const p of samples){
-  let run=runs.at(-1),prev=run?.at(-1)
-  if(!prev||prev.id!==p.id||Math.abs(prev.d+prev.length-p.d)>.01){
-   run=[];runs.push(run)
-  }
-  run.push(p)
- }
- for(const run of runs){
-  const p=run.at(-1)
-  run.push({...p,x:p.x+p.u*p.length,y:p.y+p.v*p.length,d:p.d+p.length})
- }
- return runs
-}
-function routeTint(d){
- return .76*(.5+.5*Math.cos(d*Math.PI/66))**2
-}
-function ribbon(ctx,run,wave){
- // Each cross-section shares its two edge vertices and colour with the next.
- // Paint opaque overlapping joins to avoid antialias gaps on curved roads.
- const ink=run[0].ink
- ctx.strokeStyle=ink
- const rgb=ctx.strokeStyle.match(/[0-9a-f]{2}/gi).map(c=>parseInt(c,16))
- const tint=d=>{
-  const f=routeTint(d-wave)
-  return 'rgb('+rgb.map(c=>Math.round(c+(255-c)*f)).join(',')+')'
- }
- let prev,colour
- for(let i=0;i<run.length;i++){
-  const p=run[i],a=run[i-1]||p,b=run[i+1]||p
-  const len=Math.hypot(b.x-a.x,b.y-a.y)||1
-  const nx=3*(a.y-b.y)/len,ny=3*(b.x-a.x)/len
-  const edge={x:p.x,y:p.y,nx,ny},next=tint(p.d)
-  if(prev){
-   const dx=p.x-prev.x,dy=p.y-prev.y,l=Math.hypot(dx,dy)
-   if(l>.0001){
-    const g=ctx.createLinearGradient(prev.x,prev.y,p.x,p.y)
-    g.addColorStop(0,colour);g.addColorStop(1,next)
-    const t=Math.min(1,1/l),x=prev.x-dx*t,y=prev.y-dy*t
-    ctx.fillStyle=g;ctx.beginPath()
-    ctx.moveTo(x+prev.nx,y+prev.ny);ctx.lineTo(p.x+nx,p.y+ny)
-    ctx.lineTo(p.x-nx,p.y-ny);ctx.lineTo(x-prev.nx,y-prev.ny)
-    ctx.closePath();ctx.fill()
-   }
-  }
-  prev=edge;colour=next
- }
-}
-function routeArrows(ctx,run,phase){
- ctx.fillStyle=run[0].ink
- for(let i=1;i<run.length;i++){
-  const a=run[i-1],b=run[i]
-  for(let d=phase+32+86*Math.ceil((a.d-phase-32)/86);d<b.d;d+=86){
-   const f=(d-a.d)/(b.d-a.d)
-   ctx.save();ctx.translate(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f)
-   ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x))
-   ctx.beginPath();ctx.moveTo(-6,-7);ctx.lineTo(-1,-7);ctx.lineTo(6,0)
-   ctx.lineTo(-1,7);ctx.lineTo(-6,7);ctx.lineTo(1,0)
-   ctx.closePath();ctx.fill();ctx.restore()
-  }
- }
-}
-function buildRouteScene(T,overlay){
- const renderer=new T.WebGLRenderer({alpha:true,antialias:true,depth:true})
- const canvas=renderer.domElement
- canvas.style.cssText=overlay.style.cssText
- overlay.before(canvas)
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(37,1,1,10000)
- const phase={value:0}
- const clear=()=>{for(const mesh of [...scene.children]){
-  mesh.geometry.dispose();mesh.material.dispose();scene.remove(mesh)
- }}
- function rebuild(runs,w,h,pitch,ratio){
-  clear()
-  renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
-  const angle=pitch*Math.PI/180,dist=h/(2*Math.tan(camera.fov*Math.PI/360))
-  camera.aspect=w/h;camera.updateProjectionMatrix()
-  camera.position.set(0,-dist*Math.sin(angle),dist*Math.cos(angle))
-  camera.lookAt(0,0,0);camera.updateMatrixWorld()
-  const ground=new T.Plane(new T.Vector3(0,0,1),0)
-  const ray=new T.Raycaster()
-  return runs.map(run=>{
-   const points=[],projected=[]
-   for(const p of run){
-    ray.setFromCamera({x:2*p.x/w-1,y:1-2*p.y/h},camera)
-    const pos=ray.ray.intersectPlane(ground,new T.Vector3())
-    if(!pos)continue
-    const ramp=Math.min(1,(p.d-run[0].d)/32,(run.at(-1).d-p.d)/32)
-    pos.z=4+ramp*(12+p.z*1.8+(p.id%3)*5)
-    if(points.length&&points.at(-1).distanceToSquared(pos)<.00001)continue
-    points.push(pos)
-    const q=pos.clone().project(camera)
-    projected.push({...p,x:w*(q.x+1)/2,y:h*(1-q.y)/2})
-   }
-   if(points.length<2)return projected
-   const curve=new T.CatmullRomCurve3(points,false,'centripetal')
-   curve.arcLengthDivisions=Math.max(200,points.length*2)
-   const geometry=new T.TubeGeometry(curve,Math.max(4,points.length*2),3.7,10,false)
-   const material=new T.ShaderMaterial({
-    uniforms:{phase,ink:{value:new T.Color(run[0].ink)},span:{value:curve.getLength()},origin:{value:run[0].d}},
-    vertexShader:`varying float along;varying vec3 n;uniform float span,origin;
-     void main(){along=origin+uv.x*span;n=normalMatrix*normal;
-     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying float along;varying vec3 n;uniform float phase;uniform vec3 ink;
-     void main(){float f=.5+.5*cos((along-phase)*.04759989);
-     float diffuse=max(0.,dot(normalize(n),normalize(vec3(-.35,.6,.78))));
-     gl_FragColor=vec4(mix(ink,vec3(1.),.62*f*f)*(.42+.65*diffuse),1.);
-     #include <colorspace_fragment>
-     }`
-   })
-   scene.add(new T.Mesh(geometry,material))
-   // Match arrow progress to the tube's arc-length UV.
-   let d=run[0].d
-   projected.forEach((p,i)=>{if(i)d+=points[i].distanceTo(points[i-1]);p.d=d})
-   return projected
-  })
- }
- return {rebuild,canvas,draw(wave){phase.value=wave;renderer.render(scene,camera)},
-  dispose(){clear();renderer.dispose();canvas.remove()}}
-}
-function routeFlow(map,features,button){
- let scene=null,removed=false,raised=false,runs=[],arrows=[]
- if(!features.length)return
- const host=map.getContainer(),overlay=document.createElement('canvas')
- const ctx=overlay.getContext('2d')
- if(!ctx)return
- overlay.setAttribute('aria-hidden','true')
- overlay.style.cssText='position:absolute;z-index:1;inset:0;width:100%;height:100%;pointer-events:none'
- host.insertBefore(overlay,host.querySelector('.maplibregl-control-container'))
- const base=document.createElement('canvas'),brush=base.getContext('2d')
- if(!brush){overlay.remove();return}
- base.style.cssText=overlay.style.cssText
- base.setAttribute('aria-hidden','true')
- overlay.before(base)
- button.hidden=false
- button.onclick=async()=>{
-  button.disabled=true
-  try{
-   const T=await import('https://unpkg.com/three@0.170.0/build/three.module.js')
-   if(removed)return
-   scene??=buildRouteScene(T,overlay)
-   raised=!raised
-   scene.canvas.hidden=!raised
-   button.setAttribute('aria-pressed',String(raised))
-   button.textContent=raised?'2D':'3D'
-   map.easeTo({pitch:raised?44:0,duration:reduceMotion()?0:550})
-   projectFlow()
-  }catch{raised=false;if(scene)scene.canvas.hidden=true;button.setAttribute('aria-pressed','false');button.textContent='Retry 3D';projectFlow()}
-  finally{button.disabled=false}
- }
- const motion=matchMedia('(prefers-reduced-motion: reduce)')
- let frame=0,visible=true,elapsed=0,last=0,segments=[],width,height
- function projectFlow(){
-  const ratio=Math.min(2,window.devicePixelRatio||1)
-  width=host.clientWidth;height=host.clientHeight
-  if(overlay.width!==Math.round(width*ratio)||overlay.height!==Math.round(height*ratio)){
-   overlay.width=Math.round(width*ratio);overlay.height=Math.round(height*ratio)
-   ctx.setTransform(ratio,0,0,ratio,0,0)
-   base.width=overlay.width;base.height=overlay.height
-   brush.setTransform(ratio,0,0,ratio,0,0)
-  }
-  segments=[]
-  let distance=0
-  for(const [id,feature] of features.entries()){
-   let prev
-   for(const coord of feature.geometry.coordinates){
-    const point=map.project(coord)
-    if(prev){
-     const dx=point.x-prev.x,dy=point.y-prev.y,len=Math.hypot(dx,dy)
-     if(len>0){
-      // Clip work to the viewport without resetting the travelling phase.
-      let lo=0,hi=1
-      for(const [v,d,max] of [[prev.x,dx,width],[prev.y,dy,height]]){
-       if(!d){if(v< -70||v>max+70)hi=-1;continue}
-       const a=(-70-v)/d,b=(max+70-v)/d
-       lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
-      }
-      if(hi>lo)segments.push({id,x:prev.x+lo*dx,y:prev.y+lo*dy,u:dx/len,v:dy/len,start:distance+lo*len,end:distance+hi*len,ink:feature.properties.ink})
-      distance+=len
-     }
-    }
-    prev=point
-   }
-  }
-  if(!width||!height)return
-  runs=laneRuns(routeLanes(segments))
-  arrows=raised?scene.rebuild(runs,width,height,map.getPitch(),ratio):runs
-  brush.clearRect(0,0,width,height)
-  brush.lineCap='butt';brush.lineJoin='round'
-  for(const run of runs){
-   brush.beginPath();brush.moveTo(run[0].x,run[0].y)
-   for(const p of run)brush.lineTo(p.x,p.y)
-   brush.lineWidth=raised?9:8;brush.strokeStyle=raised?'#21153160':'#fff6f2';brush.stroke()
-   if(!raised){brush.lineWidth=6;brush.strokeStyle=run[0].ink;brush.stroke()}
-  }
-  if(raised)scene.canvas.style.filter='drop-shadow(0px 3px 2px #1c102580)'
-  paint()
- }
- function paint(){
-  if(!width||!height)return
-  ctx.clearRect(0,0,width,height)
-  const wave=elapsed*36,arrow=elapsed*30
-  if(raised){
-   scene.draw(wave)
-  }else{
-   for(const run of runs)ribbon(ctx,run,wave)
-  }
-  for(const run of arrows)if(run.length>1)routeArrows(ctx,run,arrow)
- }
- function tick(now){
-  if(!last)last=now
-  if(now-last>=30){elapsed+=Math.min(now-last,80)/1000;last=now;paint()}
-  frame=requestAnimationFrame(tick)
- }
- function refresh(){
-  cancelAnimationFrame(frame);last=0
-  if(removed||!visible||document.hidden)return
-  projectFlow()
-  if(!motion.matches&&!document.body.classList.contains('still'))frame=requestAnimationFrame(tick)
- }
- const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;refresh()})
- observer.observe(host)
- const prefs=new MutationObserver(refresh)
- prefs.observe(document.body,{attributes:true,attributeFilter:['class']})
- motion.addEventListener('change',refresh)
- document.addEventListener('visibilitychange',refresh)
- map.on('move',projectFlow);map.on('resize',projectFlow)
- map.once('remove',()=>{
-  cancelAnimationFrame(frame);observer.disconnect();prefs.disconnect()
-  motion.removeEventListener('change',refresh)
-  document.removeEventListener('visibilitychange',refresh)
-  removed=true;scene?.dispose();base.remove();overlay.remove()
- })
- refresh()
+function routeArrow(map){
+ if(map.hasImage('fal-forward'))return
+ const c=document.createElement('canvas');c.width=24;c.height=24
+ const ctx=c.getContext('2d')
+ ctx.strokeStyle='white';ctx.lineWidth=4;ctx.lineJoin=ctx.lineCap='round'
+ ctx.beginPath();ctx.moveTo(7,4);ctx.lineTo(16,12);ctx.lineTo(7,20);ctx.stroke()
+ map.addImage('fal-forward',ctx.getImageData(0,0,24,24),{pixelRatio:2})
 }
 async function createMap(container,center,zoom=14){
  const [maplibre,style]=await Promise.all([loadMapLibre(),styledMap()])
@@ -658,7 +385,7 @@ function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
 let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
-return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button type=button hidden class=depthToggle aria-pressed=false>3D</button><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
+return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
 buildDayMap(box);box.selectStop(i)
@@ -890,9 +617,16 @@ async function start(){
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
- map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
+ function drawRoutes(){
+ if(!map.isStyleLoaded()||map.getSource('day-route'))return
+ map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features}})
+ map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff7fa','line-width':9}})
+ map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','ink'],'line-width':6.5}})
+ routeArrow(map)
+ map.addLayer({id:'day-route-direction',source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-size':0.8,'icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
+ }
+ map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
- routeFlow(map,features,get('.depthToggle'))
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
  msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'

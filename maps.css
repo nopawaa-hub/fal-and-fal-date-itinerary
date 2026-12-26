@@ -466,6 +466,3 @@ body .whole .surface .daypin{z-index:2;overflow:hidden auto;max-height:155px;bor
 body .whole .surface .daypin button[data-stop]{background:#fff!important;color:#4b633a!important}
 body .whole .surface .daypin button[data-stop]+button{border-top:1px solid #efdfe5!important}
 body .whole .surface .daypin button[data-stop].active{background:var(--pin)!important;color:white!important}
-.mapstats{flex-wrap:wrap;gap:6px}.mapstats .depthToggle{margin-left:auto;border-radius:12px;background:#f5e7ed;color:#563b30;min-height:36px;padding:0 12px}
-.mapstats .depthToggle[aria-pressed=true]{background:#4a713a;color:white}
-.depthToggle[hidden]{display:none!important}
