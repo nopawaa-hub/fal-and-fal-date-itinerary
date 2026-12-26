@@ -323,14 +323,26 @@ void main(){
  vec3 p=ground*vec3(position,1.);
  // The ground shadow and the raised deck share identical road coordinates.
  float lift=heightPx*tilt;
- if(shadow>1.5){p.xy+=vec2(.6,1.4+lift*.025);}
+ if(shadow>2.5){
+  // Extrude along the camera's projected world-up axis, including foreshortening.
+  float depth=heightPx*sqrt(max(0.,1.-tilt*tilt))*length(vec2(ground[0].z,ground[1].z))/max(.001,tilt);
+  p.z-=depth;
+  p.xy-=vec2(0.,lift)+viewport*.5*depth;
+ }else if(shadow>1.5){p.xy+=vec2(.6,1.4+lift*.025);}
  else {
   p.y-=lift;
   if(shadow>.5)p.y+=1.8*tilt;
  }
- if(path.x<0.)p.x+=path.y*p.z;
+ if(shadow<2.5 && path.x<0.)p.x+=path.y*p.z;
  gl_Position=vec4(p.xy/viewport*vec2(2.,-2.)+vec2(-1.,1.)*p.z,0.,p.z);
  route=path;ink=color;
+ // A longer sightline through the curved edges gives them more opacity.
+ if(shadow>2.5 && path.x>=0.){
+  vec2 normal=vec2(cos(path.y),sin(path.y));
+  vec2 across=normalize(vec2(ground[0].x,ground[1].x)-viewport.x*.5*vec2(ground[0].z,ground[1].z));
+  float edge=abs(dot(normal,across));
+  route.y=.73+.68*pow(edge,5.);
+ }
 }`
 const driveFragment=`#version 300 es
 precision highp float;
@@ -354,6 +366,12 @@ float tint(float repeatPx){
  return white;
 }
 void main(){
+ if(shadow>2.5){
+  // Negative height tags the solid coin. The column uses premultiplied alpha.
+  if(route.x<0.){pixel=vec4(ink*route.y,1.);return;}
+  float alpha=(1.-smoothstep(0.,1.,route.x))*.44*route.y;
+  pixel=vec4(ink*alpha,alpha);return;
+ }
  if(shadow>1.5){pixel=vec4(0.,0.,0.,.14);return;}
  if(route.x<0.){pixel=vec4(ink*.42,.62);return;}
  if(shadow>.5){pixel=vec4(ink*.48,1.);return;}
@@ -408,9 +426,35 @@ function driveMesh(legs,r){
  }
  return {vertices:new Float32Array(line),ranges}
 }
-function installDriveLayer(map,features){
+function stopMesh(stops,local,extent){
+ const out=[],sides=48,radius=8,thickness=2.6,height=54
+ for(const {point,rgb} of stops){
+  const {x,y}=local(point)
+  if(Math.max(Math.abs(x),Math.abs(y))>extent)continue
+  const ring=Array.from({length:sides},(_,i)=>{
+   const a=i*2*Math.PI/sides
+   return [x+radius*Math.cos(a),y+radius*Math.sin(a),.62+.14*Math.cos(a),a]
+  })
+  const vertex=([u,v],z,t,shade)=>out.push(u,v,t,shade,...rgb,z)
+  function wall(a,b,beam){
+   const put=(p,top)=>beam?vertex(p,thickness+height*top,top,p[3]):vertex(p,thickness*top,-1,p[2])
+   put(a,0);put(b,0);put(b,1)
+   put(a,0);put(b,1);put(a,1)
+  }
+  // Draw the rim, then its lid, then both faces of the translucent shell.
+  for(let i=0;i<sides;i++)wall(ring[i],ring[(i+1)%sides],false)
+  for(let i=0;i<sides;i++){
+   vertex([x,y],thickness,-1,1)
+   vertex(ring[i],thickness,-1,1)
+   vertex(ring[(i+1)%sides],thickness,-1,1)
+  }
+  for(let i=0;i<sides;i++)wall(ring[i],ring[(i+1)%sides],true)
+ }
+ return new Float32Array(out)
+}
+function installDriveLayer(map,features,pins){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
- if(!driving.length)return false
+ if(!driving.length&&!pins.length)return false
  const canvas=document.createElement('canvas'),host=map.getContainer()
  const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:false})
  if(!gl)return false
@@ -425,6 +469,12 @@ function installDriveLayer(map,features){
  }
  // Resolve the existing CSS colours (including generated HSL) once per leg.
  const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+ const coins=gl.createBuffer()
+ let coinCount=0
+ const stops=pins.map(({pt,stop})=>{
+  swatch.fillStyle=pinColor(stop.i);swatch.fillRect(0,0,1,1)
+  return {point:groundPoint(pt.lng,pt.lat),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
+ })
  const legs=driving.map(f=>{
   swatch.fillStyle=f.properties.ink;swatch.fillRect(0,0,1,1)
   return {coords:f.geometry.coordinates.map(([lng,lat])=>groundPoint(lng,lat)),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
@@ -478,6 +528,9 @@ function installDriveLayer(map,features){
     bind(buffer)
     gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
     count=mesh.vertices.length/8;ranges=mesh.ranges
+    const vertices=stopMesh(stops,plane.local,cache.extent)
+    bind(coins);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.DYNAMIC_DRAW)
+    coinCount=vertices.length/8
    }
    gl.uniformMatrix3fv(ground,false,m)
   }
@@ -492,6 +545,8 @@ function installDriveLayer(map,features){
    gl.uniform1f(shadowLoc,1);gl.drawArrays(gl.TRIANGLES,start,size)
    gl.uniform1f(shadowLoc,0);gl.drawArrays(gl.TRIANGLES,start,size)
   }
+  bind(coins);gl.uniform1f(shadowLoc,3)
+  gl.drawArrays(gl.TRIANGLES,0,coinCount)
   if(!motion.matches&&count)schedule()
  }
  function schedule(){if(!frame&&!removed&&active&&!document.hidden)frame=requestAnimationFrame(draw)}
@@ -505,9 +560,9 @@ function installDriveLayer(map,features){
   removed=true;cancelAnimationFrame(frame);observer.disconnect()
   motion.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
-  gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
+  gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteBuffer(coins);canvas.remove()
  })
- sampleGround(legs).then(range=>{
+ if(legs.length)sampleGround(legs).then(range=>{
   if(removed)return
   const source=host.closest('.whole')?.querySelector('.routeSource')
   if(source){
@@ -914,23 +969,12 @@ if(score<best){best=score;position={l,t,r,b}}
 }
 return position
 }
-function stopLight(x,y,ink,id){
- return `<defs>
- <linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0">
- <stop stop-color="${ink}" stop-opacity=".66"/>
- <stop offset=".4" stop-color="${ink}" stop-opacity=".26"/>
- <stop offset="1" stop-color="${ink}" stop-opacity="0"/>
- </linearGradient>
- <linearGradient id="${id}-core" x1="0" y1="1" x2="0" y2="0">
- <stop stop-color="white" stop-opacity=".94"/>
- <stop offset="1" stop-color="white" stop-opacity="0"/>
- </linearGradient></defs>
- <g transform="translate(${x} ${y})" aria-hidden="true">
- <path d="M-8 0 L-3 -48 H3 L8 0Z" fill="url(#${id})"/>
- <path d="M-4 0 L0 -46 L4 0Z" fill="url(#${id}-core)"/>
- </g>`
-}
-function speechTail(rect,x,y,selected,ink,lightId){
+function speechTail(rect,x,y,selected,ink,hasCoins){
+ if(hasCoins){
+  const dx=(rect.l+rect.r)/2-x,dy=(rect.t+rect.b)/2-y
+  const reach=7/(Math.hypot(dx,dy)||1)
+  x+=dx*reach;y+=dy*reach
+ }
  const {l,r,t,b}=rect
  const horizontal=Math.max(l-x,x-r)>Math.max(t-y,y-b)
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
@@ -943,12 +987,12 @@ function speechTail(rect,x,y,selected,ink,lightId){
  const paper=selected?ink:'#fff'
  const line=k<1?'<path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="white" stroke-width="4"/><path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="'+ink+'" stroke-width="2"/>':''
  const path='M'+(ax-u)+' '+(ay-v)+' L'+tx+' '+ty+' Q'+(ax+u*.2)+' '+(ay+v*.2)+' '+(ax+u)+' '+(ay+v)
- return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/>'+stopLight(x,y,ink,lightId)+'<circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>'
+ return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/>'+(hasCoins?'':'<circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>')
 }
 function buildDayMap(box){
 if(box.selectStop||!box.isConnected)return
 const a=plans[day],sections=daySections(a),get=q=>box.querySelector(q),surface=get('.surface'),canvas=get('.canvas'),layer=get('.pinlayer'),msg=get('.mapmsg'),card=get('.focuscard')
-let selected=-1,viewer=null,project,fit,disposed=false
+let hasCoins=false,selected=-1,viewer=null,project,fit,disposed=false
 const features=[]
 const anchors=new Map()
 for(const sec of driveSections(a)){
@@ -995,7 +1039,7 @@ const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offse
 if(!moving||!offset)div.pinOffset={x:pos.l-x,y:pos.t-y}
 div.style.transform='translate3d('+pos.l+'px,'+pos.t+'px,0)'
 occupied.push(pos)
-lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),'stop-light-'+div.firstElementChild.dataset.stop)
+lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),hasCoins)
 
 }
 leaders.innerHTML=lines
@@ -1046,7 +1090,8 @@ async function start(){
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
- const staticRoutes=installDriveLayer(map,features)?features.filter(f=>f.properties.mode!=='DRIVE'):features
+ hasCoins=installDriveLayer(map,features,pins)
+ const staticRoutes=hasCoins?features.filter(f=>f.properties.mode!=='DRIVE'):features
  function drawRoutes(){
  if(!staticRoutes.length)return
  if(!map.isStyleLoaded()||map.getSource('day-route'))return
