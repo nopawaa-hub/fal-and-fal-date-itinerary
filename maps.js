@@ -197,35 +197,130 @@ function routeLanes(raw){
   return {...p,x:p.x+dx/w,y:p.y+dy/w,z:z/w}
  })
 }
-// Three.js projects raised lane edges into the same viewport as MapLibre.
-// Draw the ribbons on canvas to avoid a second mobile WebGL context.
-function projectLanes(samples,T,pitch,w,h){
- let camera,point
- if(T&&pitch){
-  const angle=pitch*Math.PI/180
-  camera=new T.OrthographicCamera(0,w,h/Math.cos(angle),0,1,4000)
-  camera.rotation.x=angle
-  camera.position.set(0,-1500*Math.sin(angle),1500*Math.cos(angle))
-  camera.updateMatrixWorld()
-  point=new T.Vector3()
-  for(const p of samples){
-   point.set(p.x,(h-p.y)/Math.cos(angle),p.z).project(camera)
-   p.y=h*(1-point.y)/2
+// Keep connected runs separate across viewport cuts and destination changes.
+function laneRuns(samples){
+ const runs=[]
+ for(const p of samples){
+  let run=runs.at(-1),prev=run?.at(-1)
+  if(!prev||prev.id!==p.id||Math.abs(prev.d+prev.length-p.d)>.01){
+   run=[];runs.push(run)
+  }
+  run.push(p)
+ }
+ for(const run of runs){
+  const p=run.at(-1)
+  run.push({...p,x:p.x+p.u*p.length,y:p.y+p.v*p.length,d:p.d+p.length})
+ }
+ return runs
+}
+function routeTint(d){
+ return .76*(.5+.5*Math.cos(d*Math.PI/66))**2
+}
+function ribbon(ctx,run,wave){
+ // Each cross-section shares its two edge vertices and colour with the next.
+ // Paint opaque overlapping joins to avoid antialias gaps on curved roads.
+ const ink=run[0].ink
+ ctx.strokeStyle=ink
+ const rgb=ctx.strokeStyle.match(/[0-9a-f]{2}/gi).map(c=>parseInt(c,16))
+ const tint=d=>{
+  const f=routeTint(d-wave)
+  return 'rgb('+rgb.map(c=>Math.round(c+(255-c)*f)).join(',')+')'
+ }
+ let prev,colour
+ for(let i=0;i<run.length;i++){
+  const p=run[i],a=run[i-1]||p,b=run[i+1]||p
+  const len=Math.hypot(b.x-a.x,b.y-a.y)||1
+  const nx=3*(a.y-b.y)/len,ny=3*(b.x-a.x)/len
+  const edge={x:p.x,y:p.y,nx,ny},next=tint(p.d)
+  if(prev){
+   const dx=p.x-prev.x,dy=p.y-prev.y,l=Math.hypot(dx,dy)
+   if(l>.0001){
+    const g=ctx.createLinearGradient(prev.x,prev.y,p.x,p.y)
+    g.addColorStop(0,colour);g.addColorStop(1,next)
+    const t=Math.min(1,1/l),x=prev.x-dx*t,y=prev.y-dy*t
+    ctx.fillStyle=g;ctx.beginPath()
+    ctx.moveTo(x+prev.nx,y+prev.ny);ctx.lineTo(p.x+nx,p.y+ny)
+    ctx.lineTo(p.x-nx,p.y-ny);ctx.lineTo(x-prev.nx,y-prev.ny)
+    ctx.closePath();ctx.fill()
+   }
+  }
+  prev=edge;colour=next
+ }
+}
+function routeArrows(ctx,run,phase){
+ ctx.fillStyle=run[0].ink
+ for(let i=1;i<run.length;i++){
+  const a=run[i-1],b=run[i]
+  for(let d=phase+32+86*Math.ceil((a.d-phase-32)/86);d<b.d;d+=86){
+   const f=(d-a.d)/(b.d-a.d)
+   ctx.save();ctx.translate(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f)
+   ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x))
+   ctx.beginPath();ctx.moveTo(-6,-7);ctx.lineTo(-1,-7);ctx.lineTo(6,0)
+   ctx.lineTo(-1,7);ctx.lineTo(-6,7);ctx.lineTo(1,0)
+   ctx.closePath();ctx.fill();ctx.restore()
   }
  }
- const out=[]
- for(let i=0;i<samples.length;i++){
-  const p=samples[i],next=samples[i+1]
-  const connected=next&&next.id===p.id&&Math.abs(next.d-p.d-p.length)<.01
-  const dx=connected?next.x-p.x:p.u*p.length,dy=connected?next.y-p.y:p.v*p.length
-  const length=Math.hypot(dx,dy)
-  if(length<.001)continue
-  out.push({x:p.x,y:p.y,u:dx/p.length,v:dy/p.length,start:p.d,end:p.d+p.length,ink:p.ink,angle:Math.atan2(dy,dx),depth:p.z})
+}
+function buildRouteScene(T,overlay){
+ const renderer=new T.WebGLRenderer({alpha:true,antialias:true,depth:true})
+ const canvas=renderer.domElement
+ canvas.style.cssText=overlay.style.cssText
+ overlay.before(canvas)
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(37,1,1,10000)
+ const phase={value:0}
+ const clear=()=>{for(const mesh of [...scene.children]){
+  mesh.geometry.dispose();mesh.material.dispose();scene.remove(mesh)
+ }}
+ function rebuild(runs,w,h,pitch,ratio){
+  clear()
+  renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
+  const angle=pitch*Math.PI/180,dist=h/(2*Math.tan(camera.fov*Math.PI/360))
+  camera.aspect=w/h;camera.updateProjectionMatrix()
+  camera.position.set(0,-dist*Math.sin(angle),dist*Math.cos(angle))
+  camera.lookAt(0,0,0);camera.updateMatrixWorld()
+  const ground=new T.Plane(new T.Vector3(0,0,1),0)
+  const ray=new T.Raycaster()
+  return runs.map(run=>{
+   const points=[],projected=[]
+   for(const p of run){
+    ray.setFromCamera({x:2*p.x/w-1,y:1-2*p.y/h},camera)
+    const pos=ray.ray.intersectPlane(ground,new T.Vector3())
+    if(!pos)continue
+    const ramp=Math.min(1,(p.d-run[0].d)/32,(run.at(-1).d-p.d)/32)
+    pos.z=4+ramp*(12+p.z*1.8+(p.id%3)*5)
+    if(points.length&&points.at(-1).distanceToSquared(pos)<.00001)continue
+    points.push(pos)
+    const q=pos.clone().project(camera)
+    projected.push({...p,x:w*(q.x+1)/2,y:h*(1-q.y)/2})
+   }
+   if(points.length<2)return projected
+   const curve=new T.CatmullRomCurve3(points,false,'centripetal')
+   curve.arcLengthDivisions=Math.max(200,points.length*2)
+   const geometry=new T.TubeGeometry(curve,Math.max(4,points.length*2),3.7,10,false)
+   const material=new T.ShaderMaterial({
+    uniforms:{phase,ink:{value:new T.Color(run[0].ink)},span:{value:curve.getLength()},origin:{value:run[0].d}},
+    vertexShader:`varying float along;varying vec3 n;uniform float span,origin;
+     void main(){along=origin+uv.x*span;n=normalMatrix*normal;
+     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying float along;varying vec3 n;uniform float phase;uniform vec3 ink;
+     void main(){float f=.5+.5*cos((along-phase)*.04759989);
+     float diffuse=max(0.,dot(normalize(n),normalize(vec3(-.35,.6,.78))));
+     gl_FragColor=vec4(mix(ink,vec3(1.),.62*f*f)*(.42+.65*diffuse),1.);
+     #include <colorspace_fragment>
+     }`
+   })
+   scene.add(new T.Mesh(geometry,material))
+   // Match arrow progress to the tube's arc-length UV.
+   let d=run[0].d
+   projected.forEach((p,i)=>{if(i)d+=points[i].distanceTo(points[i-1]);p.d=d})
+   return projected
+  })
  }
- return out
+ return {rebuild,canvas,draw(wave){phase.value=wave;renderer.render(scene,camera)},
+  dispose(){clear();renderer.dispose();canvas.remove()}}
 }
 function routeFlow(map,features,button){
- let three=null,removed=false,raised=false
+ let scene=null,removed=false,raised=false,runs=[],arrows=[]
  if(!features.length)return
  const host=map.getContainer(),overlay=document.createElement('canvas')
  const ctx=overlay.getContext('2d')
@@ -235,18 +330,23 @@ function routeFlow(map,features,button){
  host.insertBefore(overlay,host.querySelector('.maplibregl-control-container'))
  const base=document.createElement('canvas'),brush=base.getContext('2d')
  if(!brush){overlay.remove();return}
+ base.style.cssText=overlay.style.cssText
+ base.setAttribute('aria-hidden','true')
+ overlay.before(base)
  button.hidden=false
  button.onclick=async()=>{
   button.disabled=true
   try{
-   if(!three)three=await import('https://unpkg.com/three@0.170.0/build/three.module.js')
+   const T=await import('https://unpkg.com/three@0.170.0/build/three.module.js')
    if(removed)return
+   scene??=buildRouteScene(T,overlay)
    raised=!raised
+   scene.canvas.hidden=!raised
    button.setAttribute('aria-pressed',String(raised))
    button.textContent=raised?'2D':'3D'
    map.easeTo({pitch:raised?44:0,duration:reduceMotion()?0:550})
    projectFlow()
-  }catch{button.textContent='Retry 3D'}
+  }catch{raised=false;if(scene)scene.canvas.hidden=true;button.setAttribute('aria-pressed','false');button.textContent='Retry 3D';projectFlow()}
   finally{button.disabled=false}
  }
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -272,8 +372,8 @@ function routeFlow(map,features,button){
       // Clip work to the viewport without resetting the travelling phase.
       let lo=0,hi=1
       for(const [v,d,max] of [[prev.x,dx,width],[prev.y,dy,height]]){
-       if(!d){if(v< -12||v>max+12)hi=-1;continue}
-       const a=(-12-v)/d,b=(max+12-v)/d
+       if(!d){if(v< -70||v>max+70)hi=-1;continue}
+       const a=(-70-v)/d,b=(max+70-v)/d
        lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
       }
       if(hi>lo)segments.push({id,x:prev.x+lo*dx,y:prev.y+lo*dy,u:dx/len,v:dy/len,start:distance+lo*len,end:distance+hi*len,ink:feature.properties.ink})
@@ -284,46 +384,29 @@ function routeFlow(map,features,button){
    }
   }
   if(!width||!height)return
-  segments=projectLanes(routeLanes(segments),three,map.getPitch(),width,height)
+  runs=laneRuns(routeLanes(segments))
+  arrows=raised?scene.rebuild(runs,width,height,map.getPitch(),ratio):runs
   brush.clearRect(0,0,width,height)
-  brush.lineCap='round';brush.lineJoin='round'
-  for(const pass of (raised?[0,1,2]:[1,2])){
-   for(const s of segments){
-    const shift=pass===0?Math.min(5,s.depth):0
-    const len=s.end-s.start
-    brush.lineWidth=pass===2?6:8
-    brush.strokeStyle=pass===0?'#392332':pass===1?'#fff8fb':s.ink
-    brush.beginPath();brush.moveTo(s.x,s.y+shift);brush.lineTo(s.x+s.u*len,s.y+s.v*len+shift);brush.stroke()
-   }
+  brush.lineCap='butt';brush.lineJoin='round'
+  for(const run of runs){
+   brush.beginPath();brush.moveTo(run[0].x,run[0].y)
+   for(const p of run)brush.lineTo(p.x,p.y)
+   brush.lineWidth=raised?9:8;brush.strokeStyle=raised?'#21153160':'#fff6f2';brush.stroke()
+   if(!raised){brush.lineWidth=6;brush.strokeStyle=run[0].ink;brush.stroke()}
   }
+  if(raised)scene.canvas.style.filter='drop-shadow(0px 3px 2px #1c102580)'
   paint()
  }
  function paint(){
+  if(!width||!height)return
   ctx.clearRect(0,0,width,height)
-  ctx.drawImage(base,0,0,width,height)
   const wave=elapsed*36,arrow=elapsed*30
-  ctx.lineCap='round';ctx.lineJoin='round'
-  for(const {x,y,u,v,start,end} of segments){
-   ctx.lineWidth=5.6
-   ctx.strokeStyle='#fff'
-   for(let d=start;d<end;d+=3){
-    const pulse=(1+Math.cos((d-wave)*Math.PI/66))/2
-    ctx.globalAlpha=.32*pulse*pulse*pulse
-    if(ctx.globalAlpha<.012)continue
-    const a=d-start,b=Math.min(d+3,end)-start
-    ctx.beginPath();ctx.moveTo(x+a*u,y+a*v);ctx.lineTo(x+b*u,y+b*v);ctx.stroke()
-   }
+  if(raised){
+   scene.draw(wave)
+  }else{
+   for(const run of runs)ribbon(ctx,run,wave)
   }
-  ctx.globalAlpha=1
-  for(const {x,y,u,v,start,end,ink,angle} of segments){
-   for(let d=arrow+32+72*Math.ceil((start-arrow-32)/72);d<end;d+=72){
-    const cx=x+(d-start)*u,cy=y+(d-start)*v
-    ctx.save();ctx.translate(cx,cy);ctx.rotate(angle)
-    ctx.beginPath();ctx.moveTo(-3,-4);ctx.lineTo(2,0);ctx.lineTo(-3,4)
-    ctx.strokeStyle=ink;ctx.lineWidth=4;ctx.stroke()
-    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.restore()
-   }
-  }
+  for(const run of arrows)if(run.length>1)routeArrows(ctx,run,arrow)
  }
  function tick(now){
   if(!last)last=now
@@ -347,7 +430,7 @@ function routeFlow(map,features,button){
   cancelAnimationFrame(frame);observer.disconnect();prefs.disconnect()
   motion.removeEventListener('change',refresh)
   document.removeEventListener('visibilitychange',refresh)
-  removed=true;overlay.remove()
+  removed=true;scene?.dispose();base.remove();overlay.remove()
  })
  refresh()
 }
