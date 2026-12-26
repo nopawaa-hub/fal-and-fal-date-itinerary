@@ -277,7 +277,7 @@ function overviewPath(points,zoom){
 // horizontally to resolve conflicts with other journeys.
 function groundLanes(legs,local,extent,r,zoom=15){
  const runs=[],step=2*r+2
- const rise=Math.min(2*r+10,94/Math.max(1,legs.length-1))
+ const rise=0.7*Math.min(2*r+10,94/Math.max(1,legs.length-1))
  for(const [id,leg] of legs.entries()){
   let prev,total=0,run=null
   for(const coord of leg.coords){
