@@ -153,6 +153,175 @@ async function styledMap(){
  }
  return style
 }
+// Distances, transverse offsets and animation speed are all in CSS pixels.
+const drivePeriod=170,driveRadius=4.5
+const driveVertex=`#version 300 es
+precision highp float;
+layout(location=0) in vec2 position;
+layout(location=1) in vec2 path;
+layout(location=2) in vec3 color;
+uniform vec2 viewport;
+out vec2 route;
+out vec3 ink;
+void main(){
+ gl_Position=vec4(position/viewport*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+ route=path;ink=color;
+}`
+const driveFragment=`#version 300 es
+precision highp float;
+in vec2 route;
+in vec3 ink;
+uniform float offset;
+uniform float period;
+uniform float radius;
+out vec4 pixel;
+void main(){
+ // Negative distances belong to the separate fixed chevron mesh.
+ if(route.x<0.){pixel=vec4(ink,1.);return;}
+ float p=fract((route.x-offset)/period);
+ float white=p<.15?mix(.70,.50,p/.15):
+             p<.30?mix(.50,.25,(p-.15)/.15):
+             mix(.25,0.,clamp((p-.30)/.20,0.,1.));
+ // A semicircular boundary within the stroke, never a separate cap sprite.
+ float x=p*period;
+ float boundary=length(vec2(x,route.y))-radius;
+ if(route.x-x>.001)white*=smoothstep(-.4,.4,boundary);
+ pixel=vec4(mix(ink,vec3(1.),white),1.);
+}`
+function driveMesh(legs,project,w,h){
+ const line=[],arrows=[],r=driveRadius
+ for(const leg of legs){
+  const rgb=leg.rgb,points=[]
+  let total=0
+  for(const coord of leg.coords){
+   const {x,y}=project(coord),a=points.at(-1)
+   if(a){
+    const len=Math.hypot(x-a.x,y-a.y)
+    if(!len)continue
+    a.u=(x-a.x)/len;a.v=(y-a.y)/len
+    total+=len
+   }
+   points.push({x,y,d:total})
+  }
+  if(points.length<2)continue
+  const vertex=(x,y,d,t)=>line.push(x,y,d,t,...rgb)
+  function fan(a,start,sweep){
+   const n=Math.ceil(Math.abs(sweep)*5)
+   for(let j=0;j<n;j++){
+    vertex(a.x,a.y,a.d,0)
+    for(const k of [j,j+1]){
+     const angle=start+sweep*k/n
+     vertex(a.x+r*Math.cos(angle),a.y+r*Math.sin(angle),a.d,r)
+    }
+   }
+  }
+  const first=total<drivePeriod?total/2:drivePeriod/2
+  for(let i=0;i<points.length-1;i++){
+   const a=points[i],b=points[i+1],{u,v}=a
+   if(Math.max(a.x,b.x)<-16||Math.min(a.x,b.x)>w+16||
+      Math.max(a.y,b.y)<-16||Math.min(a.y,b.y)>h+16)continue
+   const edge=(p,t)=>vertex(p.x-v*t,p.y+u*t,p.d,t)
+   edge(a,r);edge(a,-r);edge(b,r);edge(b,r);edge(a,-r);edge(b,-r)
+   const angle=Math.atan2(v,u)
+   if(!i)fan(a,angle+Math.PI/2,Math.PI)
+   if(i===points.length-2)fan(b,angle-Math.PI/2,Math.PI)
+   else{
+    const turn=Math.atan2(u*b.v-v*b.u,u*b.u+v*b.v)
+    if(Math.abs(turn)>.001)fan(b,angle-Math.sign(turn)*Math.PI/2,turn)
+   }
+   // Skip offscreen repeats without losing their phase along the full leg.
+   let lo=a.d,hi=b.d
+   for(const [x,dir,size] of [[a.x,u,w],[a.y,v,h]]){
+    if(!dir)continue
+    const l=(-16-x)/dir,k=(size+16-x)/dir
+    lo=Math.max(lo,a.d+Math.min(l,k));hi=Math.min(hi,a.d+Math.max(l,k))
+   }
+   for(let d=first+Math.max(0,Math.ceil((lo-first)/drivePeriod))*drivePeriod;d<hi;d+=drivePeriod){
+    const x=a.x+u*(d-a.d),y=a.y+v*(d-a.d)
+    const arrow=(s,t)=>arrows.push(x+s*u-t*v,y+s*v+t*u,-1,0,...rgb)
+    // Two arms with flat ends and a mitred tip, 21.6px high.
+    for(const sign of [-1,1]){
+     const arm=()=>arrow(-7,sign*7),tip=()=>arrow(7.6,0)
+     arm();arrow(-3.2,sign*10.8);tip()
+     arm();tip();arrow(0,0)
+    }
+   }
+  }
+ }
+ return {vertices:new Float32Array(line.concat(arrows)),split:line.length/7}
+}
+function installDriveLayer(map,features){
+ const driving=features.filter(f=>f.properties.mode==='DRIVE')
+ if(!driving.length)return false
+ const canvas=document.createElement('canvas'),host=map.getContainer()
+ const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:false})
+ if(!gl)return false
+ const program=gl.createProgram(),buffer=gl.createBuffer()
+ for(const [type,src] of [[gl.VERTEX_SHADER,driveVertex],[gl.FRAGMENT_SHADER,driveFragment]]){
+  const shader=gl.createShader(type)
+  gl.shaderSource(shader,src);gl.compileShader(shader);gl.attachShader(program,shader);gl.deleteShader(shader)
+ }
+ gl.linkProgram(program)
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
+  gl.deleteBuffer(buffer);gl.deleteProgram(program);return false
+ }
+ // Resolve the existing CSS colours (including generated HSL) once per leg.
+ const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+ const legs=driving.map(f=>{
+  swatch.fillStyle=f.properties.ink;swatch.fillRect(0,0,1,1)
+  return {coords:f.geometry.coordinates,rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
+ })
+ canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1'
+ canvas.setAttribute('aria-hidden','true')
+ host.insertBefore(canvas,host.querySelector('.maplibregl-control-container'))
+ gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+ for(const [i,size,byte] of [[0,2,0],[1,2,8],[2,3,16]]){
+  gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,byte)
+ }
+ const uniform=name=>gl.getUniformLocation(program,name)
+ gl.uniform1f(uniform('period'),drivePeriod);gl.uniform1f(uniform('radius'),driveRadius)
+ const viewport=uniform('viewport'),offset=uniform('offset')
+ const motion=matchMedia('(prefers-reduced-motion: reduce)')
+ let dirty=true,active=true,removed=false,frame=0,count=0,split=0
+ const epoch=performance.now()
+ function draw(now){
+  frame=0
+  if(removed||!active||document.hidden)return
+  if(dirty){
+   dirty=false
+   const w=host.clientWidth,h=host.clientHeight
+   if(!w||!h)return
+   const native=map.getCanvas()
+   if(canvas.width!==native.width||canvas.height!==native.height){
+    canvas.width=native.width;canvas.height=native.height
+   }
+   gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(viewport,w,h)
+   const mesh=driveMesh(legs,p=>map.project(p),w,h)
+   gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
+   count=mesh.vertices.length/7;split=mesh.split
+  }
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.uniform1f(offset,motion.matches?0:((now-epoch)*.05)%drivePeriod)
+  gl.drawArrays(gl.TRIANGLES,0,split)
+  gl.drawArrays(gl.TRIANGLES,split,count-split)
+  if(!motion.matches&&count)schedule()
+ }
+ function schedule(){if(!frame&&!removed&&active&&!document.hidden)frame=requestAnimationFrame(draw)}
+ function update(){dirty=true;schedule()}
+ const observer=new IntersectionObserver(entries=>{active=entries[0].isIntersecting;schedule()})
+ observer.observe(host)
+ motion.addEventListener('change',schedule)
+ document.addEventListener('visibilitychange',schedule)
+ map.on('move',update);map.on('resize',update)
+ map.once('remove',()=>{
+  removed=true;cancelAnimationFrame(frame);observer.disconnect()
+  motion.removeEventListener('change',schedule)
+  document.removeEventListener('visibilitychange',schedule)
+  gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
+ })
+ schedule()
+ return true
+}
 function routeArrow(map){
  if(map.hasImage('fal-forward'))return
  const c=document.createElement('canvas');c.width=24;c.height=24
@@ -617,9 +786,11 @@ async function start(){
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])
  fit=(animated=false)=>map.fitBounds(boxBounds,{padding:65,maxZoom:15,duration:animated&&!reduceMotion()?1000:0})
+ const staticRoutes=installDriveLayer(map,features)?features.filter(f=>f.properties.mode!=='DRIVE'):features
  function drawRoutes(){
+ if(!staticRoutes.length)return
  if(!map.isStyleLoaded()||map.getSource('day-route'))return
- map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features}})
+ map.addSource('day-route',{type:'geojson',data:{type:'FeatureCollection',features:staticRoutes}})
  map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff7fa','line-width':9}})
  map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','ink'],'line-width':6.5}})
  routeArrow(map)
