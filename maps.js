@@ -370,7 +370,9 @@ void main(){
  vec3 p=ground*vec3(position,1.);
  // The ground shadow and the raised deck share identical road coordinates.
  float lift=heightPx*tilt;
- if(shadow>2.5){
+ if(shadow>3.5 && shadow<4.5){
+  p.y-=lift;
+ }else if(shadow>2.5){
   // Extrude along the camera's projected world-up axis, including foreshortening.
   float depth=max(0.,path.x)*54.*sqrt(max(0.,1.-tilt*tilt))*length(vec2(ground[0].z,ground[1].z))/max(.001,tilt);
   p.z-=depth;
@@ -384,7 +386,7 @@ void main(){
  gl_Position=vec4(p.xy/viewport*vec2(2.,-2.)+vec2(-1.,1.)*p.z,0.,p.z);
  route=path;ink=color;
  // A longer sightline through the curved edges gives them more opacity.
- if(shadow>2.5 && path.x>=0.){
+ if(shadow>2.5 && shadow<3.5 && path.x>=0.){
   vec2 normal=vec2(cos(path.y),sin(path.y));
   vec2 across=normalize(vec2(ground[0].x,ground[1].x)-viewport.x*.5*vec2(ground[0].z,ground[1].z));
   float edge=abs(dot(normal,across));
@@ -413,6 +415,12 @@ float tint(float repeatPx){
  return white;
 }
 void main(){
+ if(shadow>3.5){
+  // Same hue as the leg. The ground halo remains visible in overhead view.
+  float alpha=shadow>4.5 ? .50*(1.-smoothstep(0.,.70,route.x))
+                        : .52*(1.-smoothstep(radius,radius+8.,abs(route.y)));
+  pixel=vec4(ink*alpha,alpha);return;
+ }
  if(shadow>2.5){
   // Negative height tags the solid coin. The column uses premultiplied alpha.
   if(route.x<0.){pixel=vec4(ink*route.y,1.);return;}
@@ -469,7 +477,7 @@ function driveMesh(legs,r){
     if(Math.abs(turn)>.001)fan(b,angle-Math.sign(turn)*Math.PI/2,turn)
    }
   }
-  ranges.push([start,line.length/8-start])
+  ranges.push([start,line.length/8-start,leg.id])
  }
  return {vertices:new Float32Array(line),ranges}
 }
@@ -507,6 +515,44 @@ function stopMesh(stops,local,extent){
  }
  return new Float32Array(out)
 }
+// Test the visible centreline in CSS pixels, including terrain and overlap ramps.
+function hitDrives(runs,m,tilt,point){
+ const hits=new Map()
+ for(const {id,coords} of runs){
+  let a
+  for(const {x,y,z} of coords){
+   const w=m[2]*x+m[5]*y+m[8]
+   if(w<=0){a=null;continue}
+   const b={x:(m[0]*x+m[3]*y+m[6])/w,y:(m[1]*x+m[4]*y+m[7]-z*tilt)/w}
+   if(a){
+    const dx=b.x-a.x,dy=b.y-a.y,u=point.x-a.x,v=point.y-a.y
+    const t=Math.max(0,Math.min(1,(u*dx+v*dy)/(dx*dx+dy*dy||1)))
+    const d=Math.hypot(u-t*dx,v-t*dy)
+    if(d<=13&&d<(hits.get(id)??Infinity))hits.set(id,d)
+   }
+   a=b
+  }
+ }
+ const nearest=Math.min(...hits.values())
+ return [...hits.keys()].filter(id=>hits.get(id)<=nearest+5)
+  .sort((a,b)=>hits.get(a)-hits.get(b)||b-a)
+}
+function driveHighlight(runs,id,r){
+ const selected=runs.filter(run=>run.id===id)
+ const halo=driveMesh(selected,r+8).vertices
+ const wall=[]
+ for(const {coords,rgb} of selected){
+  const put=(p,h)=>wall.push(p.x,p.y,h,0,...rgb,p.z+54*h)
+  for(let i=1;i<coords.length;i++){
+   const a=coords[i-1],b=coords[i]
+   put(a,0);put(b,0);put(b,.70)
+   put(a,0);put(b,.70);put(a,.70)
+  }
+ }
+ const vertices=new Float32Array(halo.length+wall.length)
+ vertices.set(halo);vertices.set(wall,halo.length)
+ return {vertices,base:halo.length/8,side:wall.length/8}
+}
 function installDriveLayer(map,features,pins,refreshLabels){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
  if(!driving.length&&!pins.length)return false
@@ -524,6 +570,22 @@ function installDriveLayer(map,features,pins,refreshLabels){
  }
  // Resolve the existing CSS colours (including generated HSL) once per leg.
  const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+ const glow=gl.createBuffer()
+ let chosen=-1,runs=[],projection,highlight
+ function selectLeg(id){
+  chosen=id;highlight=null;schedule()
+ }
+ function pick(e){
+  if(!projection)return
+  const ids=hitDrives(runs,projection.matrix,projection.tilt,e.point)
+  // Repeat taps cycle through coincident legs, then clear the selection.
+  selectLeg(ids[ids.indexOf(chosen)+1]??-1)
+ }
+ function clear(){if(chosen!==-1)selectLeg(-1)}
+ function escape(e){if(e.key==='Escape')clear()}
+ host.clearDrive=clear
+ host.addEventListener('keydown',escape)
+ map.on('click',pick)
  const coins=gl.createBuffer()
  let coinCount=0
  const stops=pins.map(pin=>{
@@ -580,7 +642,9 @@ function installDriveLayer(map,features,pins,refreshLabels){
     for(let i=0;i<3;i++)m[i+6]+=m[i]*shift.x+m[i+3]*shift.y
    }else{
     cache={origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
-    const mesh=driveMesh(groundLanes(legs,plane.local,cache.extent,scale.radius,zoom),scale.radius)
+    runs=groundLanes(legs,plane.local,cache.extent,scale.radius,zoom)
+    highlight=null
+    const mesh=driveMesh(runs,scale.radius)
     bind(buffer)
     gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
     count=mesh.vertices.length/8;ranges=mesh.ranges
@@ -588,6 +652,7 @@ function installDriveLayer(map,features,pins,refreshLabels){
     bind(coins);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.DYNAMIC_DRAW)
     coinCount=vertices.length/8
    }
+   projection={matrix:m,tilt}
    gl.uniformMatrix3fv(ground,false,m)
   }
   gl.clear(gl.COLOR_BUFFER_BIT)
@@ -597,9 +662,21 @@ function installDriveLayer(map,features,pins,refreshLabels){
   bind(buffer)
   gl.uniform1f(shadowLoc,2)
   gl.drawArrays(gl.TRIANGLES,0,count)
-  for(const [start,size] of ranges){
+  function stroke(start,size){
    gl.uniform1f(shadowLoc,1);gl.drawArrays(gl.TRIANGLES,start,size)
    gl.uniform1f(shadowLoc,0);gl.drawArrays(gl.TRIANGLES,start,size)
+  }
+  for(const [start,size,id] of ranges)if(id!==chosen)stroke(start,size)
+  if(chosen!==-1){
+   bind(glow)
+   if(!highlight){
+    highlight=driveHighlight(runs,chosen,scale.radius)
+    gl.bufferData(gl.ARRAY_BUFFER,highlight.vertices,gl.DYNAMIC_DRAW)
+   }
+   gl.uniform1f(shadowLoc,4);gl.drawArrays(gl.TRIANGLES,0,highlight.base)
+   gl.uniform1f(shadowLoc,5);gl.drawArrays(gl.TRIANGLES,highlight.base,highlight.side)
+   bind(buffer)
+   for(const [start,size,id] of ranges)if(id===chosen)stroke(start,size)
   }
   bind(coins);gl.uniform1f(shadowLoc,3)
   gl.drawArrays(gl.TRIANGLES,0,coinCount)
@@ -614,6 +691,8 @@ function installDriveLayer(map,features,pins,refreshLabels){
  map.on('move',update);map.on('resize',update)
  map.once('remove',()=>{
   removed=true;cancelAnimationFrame(frame);observer.disconnect()
+  map.off('click',pick);host.removeEventListener('keydown',escape)
+  delete host.clearDrive;gl.deleteBuffer(glow)
   motion.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
   gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteBuffer(coins);canvas.remove()
@@ -1147,6 +1226,7 @@ function hideCard(){
 }
 box.addEventListener('keydown',e=>{if(e.key==='Escape'&&!card.hidden)hideCard()})
 box.selectStop=i=>{
+ canvas.clearDrive?.()
  viewer?.stop()
  selected=i
  box.querySelectorAll('[data-stop]').forEach(b=>{
@@ -1200,7 +1280,7 @@ async function start(){
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
- msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom road routes · Tap a numbered pin for the stop.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
+ msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom · Tap a drive to highlight it or a pin for stop details.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
 }
 start().catch(e=>{if(!disposed){msg.textContent=e.message;settingsLink(canvas)}})
 }
