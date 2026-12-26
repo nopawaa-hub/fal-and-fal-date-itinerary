@@ -301,11 +301,29 @@ function chooseBudgetCategory(choices,field,custom,trigger){
  sheet.showModal()
  sheet.querySelector('input:checked').closest('label').scrollIntoView({block:'nearest'})
 }
+function customExpenses(){
+ return itemsOf({items:state.customExpenses||[]}).filter(x=>typeof x.label==='string'&&(x.scope==='trip'||[0,1,2,3].includes(x.scope)))
+}
+function customCard(entries){
+ const group=scope=>{
+  const list=entries.filter(x=>x.scope===scope)
+  if(!list.length)return ''
+  return `<div class="row between costLine"><b>${scope==='trip'?'Whole trip':(5+scope)+' Jan'}</b><b>${rm(subtotal({items:list}))}</b></div>
+  ${list.map(x=>`<button class=expense onclick="editCosts(-1,${entries.indexOf(x)})"><span>${esc(x.label)}<small>${esc(x.name)}</small></span><strong>${rm(x.price)}</strong>${I('edit')}</button>`).join('')}`
+ }
+ return `<section class="panel customExpenses"><div class="row between"><h3>Custom expenses</h3><button class=solid onclick="editCosts(-1)">${I('plus')} Add custom budget</button></div>
+ <p class=note>No stop needed. Whole-trip expenses count once in your trip total.</p>${group(day)}${group('trip')}</section>`
+}
 function editCosts(i,j=-1){
- const s=state.days[day][i],items=itemsOf(s),item=items[j]
- const choices=[...new Set([...categories,...state.days.flat().flatMap(itemsOf).map(x=>x.name)])]
+ const independent=i===-1,extra=customExpenses()
+ const s=independent?null:state.days[day][i],items=independent?extra:itemsOf(s),item=items[j]
+ function commit(){if(independent)state.customExpenses=items;else{s.items=items;delete s.costs}}
+ const choices=[...new Set([...categories,...state.days.flat().flatMap(itemsOf).concat(extra).map(x=>x.name)])]
  const selected=item?choices.indexOf(item.name):0
- show(item?'Edit budget item':'Add budget',`<strong>${esc(s.n)}</strong>
+ const heading=independent?(item?'Edit custom budget':'Add custom budget'):(item?'Edit budget item':'Add budget')
+ const intro=independent?`<label>Expense name<input name=label required maxlength=80 placeholder="e.g. Bus tickets" value="${esc(item?.label||'')}"></label>
+ <label>Count toward<select name=scope>${[0,1,2,3,'trip'].map(k=>`<option value="${k}" ${(item?.scope??day)===k?'selected':''}>${k==='trip'?'Whole trip · 5–8 Jan':days[k]+', '+(5+k)+' Jan'}</option>`).join('')}</select></label>`:`<strong>${esc(s.n)}</strong>`
+ show(heading,`${intro}
  <input type=hidden name=kind value="${selected}"><input type=hidden name=custom>
  <label for=pickBudgetCategory>Category</label>
  <button type=button class="outline full categoryTrigger" id=pickBudgetCategory aria-haspopup=dialog>${categoryBadge(selected)}<span>${esc(choices[selected])}</span>${chevron}</button>
@@ -313,12 +331,19 @@ function editCosts(i,j=-1){
  ${item?'<button class="red outline full" type=button id=deleteItem>Remove item</button>':''}`,v=>{
  const name=v.kind==='new'?v.custom.trim():choices[+v.kind]
  if(!name)return fail('Enter a category name.')
- items.splice(item?j:items.length,item?1:0,{name,price:cents(v.price)})
- s.items=items;delete s.costs
+ const entry={name,price:cents(v.price)}
+ if(independent){
+  entry.label=v.label.trim()
+  if(!entry.label)return fail('Enter an expense name.')
+  entry.scope=v.scope==='trip'?'trip':Number(v.scope)
+  if(entry.scope!=='trip')day=entry.scope
+ }
+ items.splice(item?j:items.length,item?1:0,entry)
+ commit()
  })
  const trigger=$('pickBudgetCategory'),fields=modal.querySelector('form').elements
  trigger.onclick=()=>chooseBudgetCategory(choices,fields.kind,fields.custom,trigger)
- if(item)$('deleteItem').onclick=()=>{items.splice(j,1);s.items=items;delete s.costs;dismissEditor();save()}
+ if(item)$('deleteItem').onclick=()=>{items.splice(j,1);commit();dismissEditor();save()}
 }
 function costList(s,i){
  return `<div class=expenseGroup><div class=costStop><span>${esc(s.n)}<small>${esc(places[s.p][0])}</small></span><b>${rm(subtotal(s))}</b></div>
@@ -361,17 +386,19 @@ function fuelPanel(dateFuel,total){
  <button class="outline full" onclick="editFuel()">Edit fuel estimate</button></section>`
 }
 function budgetPage(k,dateFuel){
- const selected=state.days[day].reduce((n,s)=>n+subtotal(s),0)+dateFuel.price
+ const extra=customExpenses(),daily={items:extra.filter(x=>x.scope===day)}
+ const selected=state.days[day].reduce((n,s)=>n+subtotal(s),0)+subtotal(daily)+dateFuel.price
  const stops=state.days.flat(),today=state.days[day],sum=list=>list.reduce((n,s)=>n+subtotal(s),0)
- const total=sum(stops)+petrol(k),limit=amount(state.limit),left=limit-total
+ const total=sum(stops)+subtotal({items:extra})+petrol(k),limit=amount(state.limit),left=limit-total
  const row=(c,n)=>`<div class="row between costLine"><span>${c}</span><b>${rm(n)}</b></div>`
  return `<div class=budgetGrid><section class="panel budgetTop"><div class="row between"><h3>Budget · ${5+day} Jan</h3><button class=outline onclick="editLimit()">${limit?'Edit':'Set'} trip limit</button></div>
  <strong>${rm(selected)}</strong> for two · including fuel<small>Trip total · 5–8 Jan · ${rm(total)}</small>
  ${limit?`<div class=bar><div style="width:${Math.min(100,100*total/limit)}%;background:${left<0?'#b63661':'#537840'}"></div></div><p class="${left<0?'danger':'note'}">${rm(Math.abs(left))} ${left<0?'over':'left'} · ${rm(limit)} limit</p>`:''}
  <small>≈ ${rm(Math.round(selected/2))} each for ${day+5} Jan</small></section>
- <section class=panel><h3>${day+5} Jan · ${rm(sum(today))}</h3><p class=note>Tap an item to edit it. Fuel is separate.</p>
- ${today.map(costList).join('')||'Add stops in Itinerary first.'}</section>
- <section class=panel><h3>Breakdown · ${5+day} Jan</h3>${categoryRows(today,row)}${row('Fuel',dateFuel.price)}${row('Total',selected)}</section></div>`
+ ${customCard(extra)}
+ <section class=panel><h3>Stops · ${day+5} Jan · ${rm(sum(today))}</h3><p class=note>Tap an item to edit it. Fuel is separate.</p>
+ ${today.map(costList).join('')||'No stops planned for this date.'}</section>
+ <section class=panel><h3>Breakdown · ${5+day} Jan</h3>${categoryRows([...today,daily],row)}${row('Fuel',dateFuel.price)}${row('Total',selected)}</section></div>`
 }
 function render(){
 if(lifting){deferredRender=true;return}

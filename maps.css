@@ -489,3 +489,8 @@ dialog.budgetPicker{padding:0;width:min(460px,96vw);max-height:92dvh;overflow:hi
 .categoryTile:active .categoryBadge{transform:scale(.93)}
 .categoryNew{padding:4px 8px}
 .budgetPicker .solid{flex:none;min-height:46px}
+.budgetGrid .customExpenses{grid-column:1/-1}
+.customExpenses>.row{flex-wrap:wrap;gap:10px}
+.customExpenses .expense small{display:block;font-weight:400;margin-top:2px}
+.customExpenses .costLine{margin-top:12px;padding-bottom:6px}
+@media(max-width:480px){.customExpenses .solid{width:100%}}
