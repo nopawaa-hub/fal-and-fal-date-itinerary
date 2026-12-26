@@ -277,7 +277,7 @@ function overviewPath(points,zoom){
 // horizontally to resolve conflicts with other journeys.
 function groundLanes(legs,local,extent,r,zoom=15){
  const runs=[],step=2*r+2
- const rise=0.7*Math.min(2*r+10,94/Math.max(1,legs.length-1))
+ const rise=2*r // One stroke width per level, measured centre to centre.
  for(const [id,leg] of legs.entries()){
   let prev,total=0,run=null
   for(const coord of leg.coords){
@@ -914,7 +914,23 @@ if(score<best){best=score;position={l,t,r,b}}
 }
 return position
 }
-function speechTail(rect,x,y,selected,ink){
+function stopLight(x,y,ink,id){
+ return `<defs>
+ <linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0">
+ <stop stop-color="${ink}" stop-opacity=".66"/>
+ <stop offset=".4" stop-color="${ink}" stop-opacity=".26"/>
+ <stop offset="1" stop-color="${ink}" stop-opacity="0"/>
+ </linearGradient>
+ <linearGradient id="${id}-core" x1="0" y1="1" x2="0" y2="0">
+ <stop stop-color="white" stop-opacity=".94"/>
+ <stop offset="1" stop-color="white" stop-opacity="0"/>
+ </linearGradient></defs>
+ <g transform="translate(${x} ${y})" aria-hidden="true">
+ <path d="M-8 0 L-3 -48 H3 L8 0Z" fill="url(#${id})"/>
+ <path d="M-4 0 L0 -46 L4 0Z" fill="url(#${id}-core)"/>
+ </g>`
+}
+function speechTail(rect,x,y,selected,ink,lightId){
  const {l,r,t,b}=rect
  const horizontal=Math.max(l-x,x-r)>Math.max(t-y,y-b)
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
@@ -927,7 +943,7 @@ function speechTail(rect,x,y,selected,ink){
  const paper=selected?ink:'#fff'
  const line=k<1?'<path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="white" stroke-width="4"/><path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="'+ink+'" stroke-width="2"/>':''
  const path='M'+(ax-u)+' '+(ay-v)+' L'+tx+' '+ty+' Q'+(ax+u*.2)+' '+(ay+v*.2)+' '+(ax+u)+' '+(ay+v)
- return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>'
+ return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/>'+stopLight(x,y,ink,lightId)+'<circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>'
 }
 function buildDayMap(box){
 if(box.selectStop||!box.isConnected)return
@@ -979,7 +995,7 @@ const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offse
 if(!moving||!offset)div.pinOffset={x:pos.l-x,y:pos.t-y}
 div.style.transform='translate3d('+pos.l+'px,'+pos.t+'px,0)'
 occupied.push(pos)
-lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'))
+lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),'stop-light-'+div.firstElementChild.dataset.stop)
 
 }
 leaders.innerHTML=lines
