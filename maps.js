@@ -154,7 +154,61 @@ async function styledMap(){
  return style
 }
 // Distances, transverse offsets and animation speed are all in CSS pixels.
-const drivePeriod=170,driveRadius=4.5
+function driveScale(zoom){
+ const t=Math.max(0,Math.min(1,(zoom-10)/5)),k=t*t*(3-2*t)
+ return {radius:1.8+2.7*k,period:72+98*k,speed:9+41*k}
+}
+// Bisect gaps as the route grows. Existing centres keep the same fraction
+// of the route, and only the new intermediates fade in during a zoom.
+function arrowTracks(points,total,rgb,w,h){
+ const tracks=[]
+ if(total<24)return tracks
+ const level=Math.max(0,Math.log2(total/120)),n=2**Math.floor(level)
+ const gap=total/n,blend=Math.min(1,(level-Math.floor(level))*2.8)
+ function at(d){
+  let lo=0,hi=points.length-1
+  while(hi-lo>1){const m=(lo+hi)>>1;if(points[m].d<=d)lo=m;else hi=m}
+  const a=points[lo],s=Math.max(0,Math.min(total,d))-a.d
+  return [a.x+a.u*s,a.y+a.v*s]
+ }
+ // Only keep anchors near visible spans, including their forward travel.
+ const candidates=new Set()
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i]
+  let left=a.d,right=b.d
+  for(const [x,u,size] of [[a.x,a.u,w],[a.y,a.v,h]]){
+   if(!u){if(x< -70||x>size+70)right=-1;continue}
+   const l=(-70-x)/u,k=(size+70-x)/u
+   left=Math.max(left,a.d+Math.min(l,k));right=Math.min(right,a.d+Math.max(l,k))
+  }
+  for(let m=Math.max(1,Math.ceil(left*2/gap));m<2*n&&m*gap/2<=right;m++)candidates.add(m)
+ }
+ for(const m of candidates){
+  const opacity=(m%2&&n>1?blend:1)*Math.min(1,(total-24)/20)
+  if(!opacity)continue
+  const center=m*gap/2
+  tracks.push({at,center,rgb,opacity,travel:Math.min(46,center*.8,(total-center)*.8),phase:(center/total)*.42})
+ }
+ return tracks
+}
+function arrowFrame(tracks,radius,seconds,still){
+ const vertices=[],scale=.58+.42*(radius-1.8)/2.7
+ for(const {at,center,rgb,opacity,travel,phase} of tracks){
+  const t=still ? .5 : (seconds/1.95+phase)%1
+  const alpha=opacity*Math.max(0,Math.min(1,t/.12,(.81-t)/.19))
+  if(alpha<=0)continue
+  const d=center+travel*(still?0:1-(1-Math.min(1,t/.78))**2-.5)
+  const [x,y]=at(d),[ax,ay]=at(d-6*scale),[bx,by]=at(d+6*scale)
+  const angle=Math.atan2(by-ay,bx-ax),u=Math.cos(angle)*scale,v=Math.sin(angle)*scale
+  const vertex=(s,q)=>vertices.push(x+s*u-q*v,y+s*v+q*u,-1,alpha,...rgb)
+  for(const sign of [-1,1]){
+   vertex(-7,sign*7);vertex(-3.2,sign*10.8);vertex(7.6,0)
+   vertex(-7,sign*7);vertex(7.6,0);vertex(0,0)
+  }
+ }
+ return new Float32Array(vertices)
+}
+
 const driveVertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec2 position;
@@ -176,8 +230,8 @@ uniform float period;
 uniform float radius;
 out vec4 pixel;
 void main(){
- // Negative distances belong to the separate fixed chevron mesh.
- if(route.x<0.){pixel=vec4(ink,1.);return;}
+ // Negative distances belong to the separate animated chevron mesh.
+ if(route.x<0.){pixel=vec4(ink*route.y,route.y);return;}
  float p=fract((route.x-offset)/period);
  float white=p<.15?mix(.70,.50,p/.15):
              p<.30?mix(.50,.25,(p-.15)/.15):
@@ -188,8 +242,8 @@ void main(){
  if(route.x-x>.001)white*=smoothstep(-.4,.4,boundary);
  pixel=vec4(mix(ink,vec3(1.),white),1.);
 }`
-function driveMesh(legs,project,w,h){
- const line=[],arrows=[],r=driveRadius
+function driveMesh(legs,project,w,h,r){
+ const line=[],tracks=[]
  for(const leg of legs){
   const rgb=leg.rgb,points=[]
   let total=0
@@ -215,7 +269,7 @@ function driveMesh(legs,project,w,h){
     }
    }
   }
-  const first=total<drivePeriod?total/2:drivePeriod/2
+  tracks.push(...arrowTracks(points,total,rgb,w,h))
   for(let i=0;i<points.length-1;i++){
    const a=points[i],b=points[i+1],{u,v}=a
    if(Math.max(a.x,b.x)<-16||Math.min(a.x,b.x)>w+16||
@@ -229,26 +283,9 @@ function driveMesh(legs,project,w,h){
     const turn=Math.atan2(u*b.v-v*b.u,u*b.u+v*b.v)
     if(Math.abs(turn)>.001)fan(b,angle-Math.sign(turn)*Math.PI/2,turn)
    }
-   // Skip offscreen repeats without losing their phase along the full leg.
-   let lo=a.d,hi=b.d
-   for(const [x,dir,size] of [[a.x,u,w],[a.y,v,h]]){
-    if(!dir)continue
-    const l=(-16-x)/dir,k=(size+16-x)/dir
-    lo=Math.max(lo,a.d+Math.min(l,k));hi=Math.min(hi,a.d+Math.max(l,k))
-   }
-   for(let d=first+Math.max(0,Math.ceil((lo-first)/drivePeriod))*drivePeriod;d<hi;d+=drivePeriod){
-    const x=a.x+u*(d-a.d),y=a.y+v*(d-a.d)
-    const arrow=(s,t)=>arrows.push(x+s*u-t*v,y+s*v+t*u,-1,0,...rgb)
-    // Two arms with flat ends and a mitred tip, 21.6px high.
-    for(const sign of [-1,1]){
-     const arm=()=>arrow(-7,sign*7),tip=()=>arrow(7.6,0)
-     arm();arrow(-3.2,sign*10.8);tip()
-     arm();tip();arrow(0,0)
-    }
-   }
   }
  }
- return {vertices:new Float32Array(line.concat(arrows)),split:line.length/7}
+ return {vertices:new Float32Array(line),tracks}
 }
 function installDriveLayer(map,features){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
@@ -274,15 +311,20 @@ function installDriveLayer(map,features){
  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1'
  canvas.setAttribute('aria-hidden','true')
  host.insertBefore(canvas,host.querySelector('.maplibregl-control-container'))
- gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+ const arrowBuffer=gl.createBuffer()
+ gl.useProgram(program)
+ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+ function bind(target){
+ gl.bindBuffer(gl.ARRAY_BUFFER,target)
  for(const [i,size,byte] of [[0,2,0],[1,2,8],[2,3,16]]){
   gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,byte)
  }
+ }
  const uniform=name=>gl.getUniformLocation(program,name)
- gl.uniform1f(uniform('period'),drivePeriod);gl.uniform1f(uniform('radius'),driveRadius)
+ const periodLoc=uniform('period'),radiusLoc=uniform('radius')
  const viewport=uniform('viewport'),offset=uniform('offset')
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
- let dirty=true,active=true,removed=false,frame=0,count=0,split=0
+ let dirty=true,active=true,removed=false,frame=0,count=0,tracks=[],scale,phase=0,last=null
  const epoch=performance.now()
  function draw(now){
   frame=0
@@ -296,14 +338,25 @@ function installDriveLayer(map,features){
     canvas.width=native.width;canvas.height=native.height
    }
    gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(viewport,w,h)
-   const mesh=driveMesh(legs,p=>map.project(p),w,h)
+   scale=driveScale(map.getZoom())
+   gl.uniform1f(periodLoc,scale.period);gl.uniform1f(radiusLoc,scale.radius)
+   const mesh=driveMesh(legs,p=>map.project(p),w,h,scale.radius)
+   bind(buffer)
    gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
-   count=mesh.vertices.length/7;split=mesh.split
+   count=mesh.vertices.length/7;tracks=mesh.tracks
   }
   gl.clear(gl.COLOR_BUFFER_BIT)
-  gl.uniform1f(offset,motion.matches?0:((now-epoch)*.05)%drivePeriod)
-  gl.drawArrays(gl.TRIANGLES,0,split)
-  gl.drawArrays(gl.TRIANGLES,split,count-split)
+  if(!motion.matches&&last!==null)phase=(phase+(now-last)*.001*scale.speed/scale.period)%1
+  last=now
+  gl.uniform1f(offset,motion.matches?0:phase*scale.period)
+  bind(buffer)
+  gl.drawArrays(gl.TRIANGLES,0,count)
+  const arrows=arrowFrame(tracks,scale.radius,(now-epoch)/1000,motion.matches)
+  if(arrows.length){
+   bind(arrowBuffer)
+   gl.bufferData(gl.ARRAY_BUFFER,arrows,gl.DYNAMIC_DRAW)
+   gl.drawArrays(gl.TRIANGLES,0,arrows.length/7)
+  }
   if(!motion.matches&&count)schedule()
  }
  function schedule(){if(!frame&&!removed&&active&&!document.hidden)frame=requestAnimationFrame(draw)}
@@ -317,7 +370,7 @@ function installDriveLayer(map,features){
   removed=true;cancelAnimationFrame(frame);observer.disconnect()
   motion.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
-  gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
+  gl.deleteBuffer(arrowBuffer);gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
  })
  schedule()
  return true
@@ -655,16 +708,54 @@ function mileageSource(a){
  const info=providerFailures.Routes||error||''
  return '<div class="roadStatus"><strong>'+roadStatus(all)+'</strong>'+(fallback.length&&!loadingRoads?'<p>'+esc(info)+(info?' · ':'')+fallback.length+' estimated driving legs.</p><button class="outline" onclick="retryRoads()">'+(mapKey(keyName)?'Retry TomTom':'Set up TomTom')+'</button>':'')+'</div>'
 }
-function labelPosition(w,h,x,y,width,height,occupied,points){
+// Occupancy integral gives constant-time route overlap checks for each label.
+function routeMask(viewer,features,w,h){
+ const step=4,cols=Math.ceil(w/step)+1,rows=Math.ceil(h/step)+1
+ const grid=new Uint32Array(cols*rows)
+ for(const f of features){
+  let prev
+  for(const coord of f.geometry.coordinates){
+   const p=viewer.project(coord)
+   if(prev){
+    const dx=p.x-prev.x,dy=p.y-prev.y
+    let lo=0,hi=1
+    for(const [x,v,size] of [[prev.x,dx,w],[prev.y,dy,h]]){
+     if(!v){if(x<0||x>size)hi=-1;continue}
+     const a=-x/v,b=(size-x)/v
+     lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
+    }
+    if(hi>=lo){
+     const n=Math.max(1,Math.ceil((hi-lo)*Math.hypot(dx,dy)/3))
+     for(let j=0;j<=n;j++){
+      const t=lo+(hi-lo)*j/n,x=1+Math.floor((prev.x+dx*t)/step),y=1+Math.floor((prev.y+dy*t)/step)
+      if(x>0&&y>0&&x<cols&&y<rows)grid[y*cols+x]=1
+     }
+    }
+   }
+   prev=p
+  }
+ }
+ for(let y=1;y<rows;y++)for(let x=1;x<cols;x++){
+  const i=y*cols+x;grid[i]+=grid[i-1]+grid[i-cols]-grid[i-cols-1]
+ }
+ return (l,t,r,b)=>{
+  const x=Math.max(0,Math.floor((l-7)/step)),y=Math.max(0,Math.floor((t-7)/step))*cols
+  const X=Math.min(cols-1,Math.ceil((r+7)/step)),Y=Math.min(rows-1,Math.ceil((b+7)/step))*cols
+  return grid[Y+X]+grid[y+x]-grid[Y+x]-grid[y+X]
+ }
+}
+function labelPosition(w,h,x,y,width,height,occupied,points,mask){
 let best=Infinity,position
 let left=Math.max(5,Math.min(w-width-5,x-width/2)),top=Math.max(6,Math.min(h-height-27,y-height/2))
 let xs=[left,x+13,x-width-13,5,w-width-5],ys=[y-height-14,top,y+14,6,h-height-27]
+xs.push(x-width-36,x+36);ys.push(y-height-40,y+40)
 for(let b of occupied){xs.push(b.r+5,b.l-width-5);ys.push(b.b+5,b.t-height-5)}
 for(let xx of xs)for(let yy of ys){
 let l=Math.round(Math.max(5,Math.min(w-width-5,xx))),t=Math.round(Math.max(6,Math.min(h-height-27,yy))),r=l+width,b=t+height
 let score=Math.hypot(Math.max(l-x,0,x-r),Math.max(t-y,0,y-b))+.15*Math.hypot(l+width/2-x,t+height/2-y)
 if(l===left&&b<=y)score-=3
 if(score>=best)continue
+if(mask)score+=mask(l,t,r,b)*110
 for(const q of occupied)score+=100*Math.max(0,Math.min(q.r+4,r)-Math.max(l,q.l-4))*Math.max(0,Math.min(q.b+4,b)-Math.max(t,q.t-4))
 for(const p of points)if(p.x>l-8&&p.x<r+8&&p.y>t-8&&p.y<b+8)score+=500
 if(score<best){best=score;position={l,t,r,b}}
@@ -690,6 +781,7 @@ function buildDayMap(box){
 if(box.selectStop||!box.isConnected)return
 const a=plans[day],sections=daySections(a),get=q=>box.querySelector(q),surface=get('.surface'),canvas=get('.canvas'),layer=get('.pinlayer'),msg=get('.mapmsg'),card=get('.focuscard')
 let selected=-1,viewer=null,project,fit,disposed=false
+const features=[]
 const anchors=new Map()
 for(const sec of driveSections(a)){
  const result=roadResults.get(routeBody(sec))
@@ -727,10 +819,11 @@ if(!point||point.x<0||point.x>w||point.y<0||point.y>h){div.style.display='none';
 div.style.display='flex'
 seen.push({...point,x:point.x,y:point.y,div,width:div.offsetWidth,height:div.offsetHeight})
 }
+const mask=viewer.isMoving()?null:routeMask(viewer,features,w,h)
 seen.sort((a,b)=>b.height-a.height)
 for(const {x,y,width,height,div} of seen){
 const moving=viewer.isMoving(),offset=div.pinOffset
-const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offset.y+height}:labelPosition(w,h,x,y,width,height,occupied,seen)
+const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offset.y+height}:labelPosition(w,h,x,y,width,height,occupied,seen,mask)
 if(!moving||!offset)div.pinOffset={x:pos.l-x,y:pos.t-y}
 div.style.transform='translate3d('+pos.l+'px,'+pos.t+'px,0)'
 occupied.push(pos)
@@ -774,7 +867,6 @@ async function start(){
  const {map}=await createMap(canvas,points[0],12)
  if(disposed){map.remove();return}
  viewer=map;project=p=>map.project([p.lng,p.lat]);layer.hidden=false
- const features=[]
  const bounds=points.map(p=>[p.lng,p.lat])
  for(const sec of sections){
  const result=roadResults.get(routeBody(sec))
