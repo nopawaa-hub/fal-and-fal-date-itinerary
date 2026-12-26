@@ -417,7 +417,7 @@ function budgetPage(k,dateFuel){
  return `<div class=budgetGrid><section class="panel budgetTop"><div class="row between"><h3>Budget · ${5+day} Jan</h3><button class=outline onclick="editLimit()">${limit?'Edit':'Set'} trip limit</button></div>
  <strong>${rm(selected)}</strong> for two · including fuel<small>Trip total · 5–8 Jan · ${rm(total)}</small>
  ${limit?`<div class=bar><div style="width:${Math.min(100,100*total/limit)}%;background:${left<0?'#b63661':'#537840'}"></div></div><p class="${left<0?'danger':'note'}">${rm(Math.abs(left))} ${left<0?'over':'left'} · ${rm(limit)} limit</p>`:''}
- <small>≈ ${rm(Math.round(selected/2))} each for ${day+5} Jan</small></section>
+ </section>
  ${customCard(extra)}
  <section class=panel><h3>Stops · ${day+5} Jan · ${rm(sum(today))}</h3><p class=note>Tap an item to edit it. Fuel is separate.</p>
  ${today.map(costList).join('')||'No stops planned for this date.'}</section>
