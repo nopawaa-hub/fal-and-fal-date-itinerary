@@ -191,13 +191,77 @@ function routePlane(map,w,h){
 }
 // Sample only visible stretches. Adjacent lanes use the earliest leg's
 // normal even when the later journey travels in the opposite direction.
-function groundLanes(legs,local,extent,r){
- const gap=2*r+2,step=gap*.42,grid=new Map(),runs=[]
+// Public Mapzen Terrarium tiles. Only coarse tile indices leave the browser.
+const terrainTiles=new Map()
+function terrainTile(x,y){
+ const key=x+'/'+y
+ if(terrainTiles.has(key))return terrainTiles.get(key)
+ const pending=fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/11/'+key+'.png',{signal:AbortSignal.timeout(9000),referrerPolicy:'no-referrer'})
+ .then(async response=>{
+  if(!response.ok)throw Error('Terrain unavailable')
+  const bitmap=await createImageBitmap(await response.blob(),{colorSpaceConversion:'none'})
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=256
+  const ctx=canvas.getContext('2d')
+  ctx.drawImage(bitmap,0,0);bitmap.close()
+  const data=ctx.getImageData(0,0,256,256).data
+  const heights=new Float32Array(65536)
+  for(let i=0;i<heights.length;i++)heights[i]=data[i*4]*256+data[i*4+1]+data[i*4+2]/256-32768
+  return heights
+ }).catch(()=>{terrainTiles.delete(key);return null})
+ if(terrainTiles.size>=32)terrainTiles.delete(terrainTiles.keys().next().value)
+ terrainTiles.set(key,pending)
+ return pending
+}
+async function sampleGround(legs){
+ const tiles=new Map(),samples=[]
+ for(const leg of legs)for(const point of leg.coords){
+  const u=(point[0]+.5)*2048,v=(point[1]+.5)*2048,x=Math.floor(u),y=Math.floor(v)
+  const key=x+'/'+y
+  if(!tiles.has(key))tiles.set(key,{x,y})
+  samples.push({point,tile:tiles.get(key),x:(u-x)*256,y:(v-y)*256})
+ }
+ if(tiles.size>32)return null
+ await Promise.all([...tiles.values()].map(async tile=>{tile.data=await terrainTile(tile.x,tile.y)}))
+ if([...tiles.values()].some(t=>!t.data))return null
+ let min=Infinity,max=-Infinity
+ for(const {point,tile,x,y} of samples){
+  const i=Math.floor(x),j=Math.floor(y)
+  const row=k=>tile.data[k*256+i]*(1-x+i)+tile.data[k*256+Math.min(i+1,255)]*(x-i)
+  const height=row(j)*(1-y+j)+row(Math.min(j+1,255))*(y-j)
+  min=Math.min(min,height);max=Math.max(max,height);point[2]=height
+ }
+ for(const {point} of samples)point[2]=Math.max(0,point[2]-min)
+ return {min:Math.round(min),max:Math.round(max)}
+}
+// Distance-weighted simplification and corner rounding only affect display.
+function overviewPath(points,zoom){
+ const amount=Math.max(0,Math.min(1,(15-zoom)/5))
+ if(!amount||points.length<3)return points
+ const kept=[points[0]]
+ for(let i=1;i<points.length-1;i++){
+  if(points[i].d-kept.at(-1).d>=amount*1.65)kept.push(points[i])
+ }
+ kept.push(points.at(-1))
+ return kept.map((p,i)=>{
+  const span=Math.min(8*amount,p.d-kept[0].d,kept.at(-1).d-p.d)
+  if(span<=0)return p
+  let x=p.x,y=p.y,sum=1
+  for(const dir of [-1,1])for(let j=i+dir;kept[j];j+=dir){
+   const q=kept[j],w=1-Math.abs(q.d-p.d)/span
+   if(w<=0)break
+   x+=q.x*w;y+=q.y*w;sum+=w
+  }
+  return {...p,x:x/sum,y:y/sum}
+ })
+}
+function groundLanes(legs,local,extent,r,zoom=15,tilt=0){
+ const gap=2.6*r+2,step=gap*.42,grid=new Map(),runs=[]
  const key=(x,y)=>x*1000000+y
  for(const [id,leg] of legs.entries()){
   let prev,total=0,run=null
   for(const coord of leg.coords){
-   const p=local(coord)
+   const p=local(coord);p.alt=coord[2]||0
    if(!prev){prev=p;continue}
    const dx=p.x-prev.x,dy=p.y-prev.y,len=Math.hypot(dx,dy)
    if(!len)continue
@@ -208,12 +272,12 @@ function groundLanes(legs,local,extent,r){
     lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
    }
    if(hi>lo){
-    if(!run||lo>0){run={rgb:leg.rgb,coords:[]};runs.push(run)}
+    if(!run||lo>0){run={rgb:leg.rgb,coords:[],id};runs.push(run)}
     const n=Math.ceil((hi-lo)*len/step)
     for(let j=run.coords.length?1:0;j<=n;j++){
      const t=lo+(hi-lo)*j/n,x=prev.x+t*dx,y=prev.y+t*dy
      const gx=Math.floor(x/gap),gy=Math.floor(y/gap)
-     const q={x,y,gx,gy,id,u:dx/len,v:dy/len,d:total+t*len}
+     const q={x,y,gx,gy,id,alt:prev.alt+t*(p.alt-prev.alt),u:dx/len,v:dy/len,d:total+t*len}
      run.coords.push(q)
      const index=key(gx,gy)
      if(!grid.has(index))grid.set(index,[])
@@ -226,31 +290,40 @@ function groundLanes(legs,local,extent,r){
  }
  for(const run of runs)for(const p of run.coords){
   const near=new Map([[p.id,p]])
+  let crossing=0
   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
    const cell=grid.get(key(p.gx+i,p.gy+j))
    if(!cell)continue
    for(const q of cell){
-    if(p.id===q.id||Math.abs(p.u*q.u+p.v*q.v)<.88||Math.abs((q.x-p.x)*p.u+(q.y-p.y)*p.v)>step)continue
+    if(p.id===q.id)continue
+    if(Math.abs(p.u*q.u+p.v*q.v)<.88){
+     if(p.id>q.id)crossing=Math.max(crossing,1-Math.hypot(q.x-p.x,q.y-p.y)/(gap*1.5))
+     continue
+    }
+    if(Math.abs((q.x-p.x)*p.u+(q.y-p.y)*p.v)>step)continue
     const dist=(q.x-p.x)**2+(q.y-p.y)**2,old=near.get(q.id)
     if(dist<gap*gap&&(!old||dist<(old.x-p.x)**2+(old.y-p.y)**2))near.set(q.id,q)
    }
   }
   const ids=[...near.keys()].sort((a,b)=>a-b),axis=near.get(ids[0])
-  let offset=(ids.indexOf(p.id)-(ids.length-1)/2)*gap
+  let offset=(ids.indexOf(p.id)-(ids.length-1)/2)*gap*(1+1.3*tilt*tilt)
   for(const q of near.values())offset+=((q.y-p.y)*axis.u-(q.x-p.x)*axis.v)/ids.length
   p.ox=-axis.v*offset;p.oy=axis.u*offset
+  p.level=Math.max(ids.indexOf(p.id),crossing*1.5)
  }
  for(const run of runs){
   const pts=run.coords
   run.coords=pts.map((p,i)=>{
-   let x=0,y=0,sum=0
+   let x=0,y=0,sum=0,lift=0
    for(let j=Math.max(0,i-3);j<=Math.min(i+3,pts.length-1);j++){
     const weight=4-Math.abs(i-j)
-    x+=weight*pts[j].ox;y+=weight*pts[j].oy;sum+=weight
+    x+=weight*pts[j].ox;y+=weight*pts[j].oy;sum+=weight;lift+=weight*pts[j].level
    }
    const taper=Math.min(1,(p.d-pts[0].d)/gap,(pts.at(-1).d-p.d)/gap)
-   return {x:p.x+x*taper/sum,y:p.y+y*taper/sum,d:p.d}
+   const terrain=18*Math.tanh(p.alt/1050)
+   return {x:p.x+x*taper/sum,y:p.y+y*taper/sum,d:p.d,z:taper*(terrain+lift/sum*gap*.48)}
   })
+  run.coords=overviewPath(run.coords,zoom)
  }
  return runs
 }
@@ -259,12 +332,17 @@ precision highp float;
 layout(location=0) in vec2 position;
 layout(location=1) in vec2 path;
 layout(location=2) in vec3 color;
+layout(location=3) in float heightPx;
+uniform float tilt;
+uniform float shadow;
 uniform vec2 viewport;
 uniform mat3 ground;
 out vec2 route;
 out vec3 ink;
 void main(){
  vec3 p=ground*vec3(position,1.);
+ p.y-=heightPx*tilt;
+ p.xy+=shadow*vec2(1.,1.9+heightPx*.12);
  gl_Position=vec4(p.xy/viewport*vec2(2.,-2.)+vec2(-1.,1.)*p.z,0.,p.z);
  route=path;ink=color;
 }`
@@ -273,23 +351,31 @@ precision highp float;
 in vec2 route;
 in vec3 ink;
 uniform float offset;
+uniform float shadow;
+uniform float blendScale;
 uniform float period;
 uniform float radius;
 out vec4 pixel;
-void main(){
- float p=fract((route.x-offset)/period);
+float tint(float repeatPx){
+ float p=fract(route.x/repeatPx-offset);
  float white=p<.15?mix(.70,.50,p/.15):
              p<.30?mix(.50,.25,(p-.15)/.15):
              mix(.25,0.,clamp((p-.30)/.20,0.,1.));
  // A semicircular boundary within the stroke, never a separate cap sprite.
- float x=p*period;
+ float x=p*repeatPx;
  float boundary=length(vec2(x,route.y))-radius;
  if(route.x-x>.001)white*=smoothstep(-.4,.4,boundary);
+ return white;
+}
+void main(){
+ if(shadow>0.){pixel=vec4(0.,0.,0.,.19);return;}
+ float white=mix(tint(period),tint(period*.5),blendScale);
  pixel=vec4(mix(ink,vec3(1.),white),1.);
 }`
 function driveMesh(legs,r){
- const line=[]
+ const line=[],ranges=[]
  for(const leg of legs){
+  const start=line.length/8
   const rgb=leg.rgb,points=[]
   for(const coord of leg.coords){
    const {x,y,d}=coord,a=points.at(-1)
@@ -298,23 +384,23 @@ function driveMesh(legs,r){
     if(!len)continue
     a.u=(x-a.x)/len;a.v=(y-a.y)/len
    }
-   points.push({x,y,d})
+   points.push({x,y,d,z:coord.z||0})
   }
   if(points.length<2)continue
-  const vertex=(x,y,d,t)=>line.push(x,y,d,t,...rgb)
+  const vertex=(x,y,d,t,z)=>line.push(x,y,d,t,...rgb,z)
   function fan(a,start,sweep){
    const n=Math.ceil(Math.abs(sweep)*5)
    for(let j=0;j<n;j++){
-    vertex(a.x,a.y,a.d,0)
+    vertex(a.x,a.y,a.d,0,a.z)
     for(const k of [j,j+1]){
      const angle=start+sweep*k/n
-     vertex(a.x+r*Math.cos(angle),a.y+r*Math.sin(angle),a.d,r)
+     vertex(a.x+r*Math.cos(angle),a.y+r*Math.sin(angle),a.d,r,a.z)
     }
    }
   }
   for(let i=0;i<points.length-1;i++){
    const a=points[i],b=points[i+1],{u,v}=a
-   const edge=(p,t)=>vertex(p.x-v*t,p.y+u*t,p.d,t)
+   const edge=(p,t)=>vertex(p.x-v*t,p.y+u*t,p.d,t,p.z)
    edge(a,r);edge(a,-r);edge(b,r);edge(b,r);edge(a,-r);edge(b,-r)
    const angle=Math.atan2(v,u)
    if(!i)fan(a,angle+Math.PI/2,Math.PI)
@@ -324,8 +410,9 @@ function driveMesh(legs,r){
     if(Math.abs(turn)>.001)fan(b,angle-Math.sign(turn)*Math.PI/2,turn)
    }
   }
+  ranges.push([start,line.length/8-start])
  }
- return {vertices:new Float32Array(line)}
+ return {vertices:new Float32Array(line),ranges}
 }
 function installDriveLayer(map,features){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
@@ -355,15 +442,16 @@ function installDriveLayer(map,features){
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
  function bind(target){
  gl.bindBuffer(gl.ARRAY_BUFFER,target)
- for(const [i,size,byte] of [[0,2,0],[1,2,8],[2,3,16]]){
-  gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,byte)
+ for(const [i,size,byte] of [[0,2,0],[1,2,8],[2,3,16],[3,1,28]]){
+  gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,32,byte)
  }
  }
  const uniform=name=>gl.getUniformLocation(program,name)
+ const tiltLoc=uniform('tilt'),shadowLoc=uniform('shadow'),blendLoc=uniform('blendScale')
  const periodLoc=uniform('period'),radiusLoc=uniform('radius')
  const viewport=uniform('viewport'),offset=uniform('offset'),ground=uniform('ground')
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
- let dirty=true,active=true,removed=false,frame=0,count=0,scale,phase=0,last=null,cache=null
+ let dirty=true,active=true,removed=false,frame=0,count=0,scale,phase=0,last=null,cache=null,ranges=[]
  function draw(now){
   frame=0
   if(removed||!active||document.hidden)return
@@ -377,27 +465,37 @@ function installDriveLayer(map,features){
    }
    gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(viewport,w,h)
    scale=driveScale(map.getZoom())
-   gl.uniform1f(periodLoc,scale.period);gl.uniform1f(radiusLoc,scale.radius)
+   // Fixed map-distance octaves keep phase anchored while zooming.
+   const zoom=map.getZoom(),octave=zoom-10+Math.log2(72/scale.period)
+   const low=Math.floor(octave),fraction=octave-low
+   gl.uniform1f(periodLoc,72*2**(zoom-10-low))
+   gl.uniform1f(blendLoc,fraction*fraction*(3-2*fraction))
+   const tilt=Math.sin(map.getPitch()*Math.PI/180)
+   gl.uniform1f(tiltLoc,tilt)
+   gl.uniform1f(radiusLoc,scale.radius)
    const plane=routePlane(map,w,h)
    const m=plane.matrix,shift=cache&&plane.local(cache.origin)
-   if(cache&&cache.scale===plane.scale&&Math.max(Math.abs(shift.x),Math.abs(shift.y))+plane.extent<=cache.extent){
+   if(cache&&cache.tilt===tilt&&cache.scale===plane.scale&&Math.max(Math.abs(shift.x),Math.abs(shift.y))+plane.extent<=cache.extent){
     // Translate the cached ground mesh while panning, pitching or rotating.
     for(let i=0;i<3;i++)m[i+6]+=m[i]*shift.x+m[i+3]*shift.y
    }else{
-    cache={origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
-    const mesh=driveMesh(groundLanes(legs,plane.local,cache.extent,scale.radius),scale.radius)
+    cache={tilt,origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
+    const mesh=driveMesh(groundLanes(legs,plane.local,cache.extent,scale.radius,zoom,tilt),scale.radius)
     bind(buffer)
     gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
-    count=mesh.vertices.length/7
+    count=mesh.vertices.length/8;ranges=mesh.ranges
    }
    gl.uniformMatrix3fv(ground,false,m)
   }
   gl.clear(gl.COLOR_BUFFER_BIT)
   if(!motion.matches&&last!==null)phase=(phase+(now-last)*.001*scale.speed/scale.period)%1
   last=now
-  gl.uniform1f(offset,motion.matches?0:phase*scale.period)
+  gl.uniform1f(offset,motion.matches?0:phase)
   bind(buffer)
-  gl.drawArrays(gl.TRIANGLES,0,count)
+  for(const [start,size] of ranges){
+   gl.uniform1f(shadowLoc,1);gl.drawArrays(gl.TRIANGLES,start,size)
+   gl.uniform1f(shadowLoc,0);gl.drawArrays(gl.TRIANGLES,start,size)
+  }
   if(!motion.matches&&count)schedule()
  }
  function schedule(){if(!frame&&!removed&&active&&!document.hidden)frame=requestAnimationFrame(draw)}
@@ -413,6 +511,23 @@ function installDriveLayer(map,features){
   document.removeEventListener('visibilitychange',schedule)
   gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
  })
+ sampleGround(legs).then(range=>{
+  if(removed)return
+  const source=host.closest('.whole')?.querySelector('.routeSource')
+  if(source){
+   const note=document.createElement('small')
+   note.style.display='block'
+   note.textContent=range?'Estimated terrain · '+range.min+'–'+range.max+' m · ':'Terrain unavailable · Visual layers only'
+   if(range){
+    const credit=document.createElement('a')
+    credit.href='https://github.com/tilezen/joerd/blob/master/docs/attribution.md'
+    credit.textContent='Mapzen terrain';credit.target='_blank';credit.rel='noopener'
+    note.append(credit)
+   }
+   source.after(note)
+  }
+  cache=null;update()
+ }).catch(()=>{})
  schedule()
  return true
 }
