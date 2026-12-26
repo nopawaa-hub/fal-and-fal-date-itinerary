@@ -158,16 +158,114 @@ function driveScale(zoom){
  const t=Math.max(0,Math.min(1,(zoom-10)/5)),k=t*t*(3-2*t)
  return {radius:1.8+2.7*k,period:72+98*k,speed:9+41*k}
 }
+// Work in flat Mercator map pixels, before bearing and pitch are applied.
+function groundPoint(lng,lat){
+ return [lng/360,-Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI)]
+}
+function routePlane(map,w,h){
+ const center=map.getCenter(),origin=groundPoint(center.lng,center.lat)
+ const scale=512*2**map.getZoom()
+ const local=([x,y])=>({x:(x-origin[0])*scale,y:(y-origin[1])*scale})
+ // Recover the ground-plane homography from four public MapLibre projections.
+ // Project the entire strip in the shader, including edges and rounded joins.
+ const size=Math.min(100,h/4,w/4)
+ function sample(x,y){
+  return map.project([(origin[0]+size*x/scale)*360,
+   Math.atan(Math.sinh(-2*Math.PI*(origin[1]+size*y/scale)))*180/Math.PI])
+ }
+ const a=sample(0,0),b=sample(1,0),c=sample(0,1),d=sample(1,1)
+ const bx=b.x-d.x,by=b.y-d.y,cx=c.x-d.x,cy=c.y-d.y
+ const dx=a.x-b.x-c.x+d.x,dy=a.y-b.y-c.y+d.y,det=bx*cy-by*cx
+ const g=(dx*cy-dy*cx)/det,k=(bx*dy-by*dx)/det
+ const matrix=new Float32Array([
+  (b.x*(1+g)-a.x)/size,(b.y*(1+g)-a.y)/size,g/size,
+  (c.x*(1+k)-a.x)/size,(c.y*(1+k)-a.y)/size,k/size,
+  a.x,a.y,1
+ ])
+ const corners=[[0,0],[w,0],[0,h],[w,h]].map(pt=>{
+  const p=map.unproject(pt)
+  return local(groundPoint(p.lng,p.lat))
+ })
+ const extent=Math.min(8*Math.max(w,h),Math.ceil(Math.max(...corners.map(p=>Math.hypot(p.x,p.y))))+90)
+ return {matrix,local,extent,origin,scale}
+}
+// Sample only visible stretches. Adjacent lanes use the earliest leg's
+// normal even when the later journey travels in the opposite direction.
+function groundLanes(legs,local,extent,r){
+ const gap=2*r+2,step=gap*.42,grid=new Map(),runs=[]
+ const key=(x,y)=>x*1000000+y
+ for(const [id,leg] of legs.entries()){
+  let prev,total=0,run=null
+  for(const coord of leg.coords){
+   const p=local(coord)
+   if(!prev){prev=p;continue}
+   const dx=p.x-prev.x,dy=p.y-prev.y,len=Math.hypot(dx,dy)
+   if(!len)continue
+   let lo=0,hi=1
+   for(const [x,v] of [[prev.x,dx],[prev.y,dy]]){
+    if(!v){if(Math.abs(x)>extent)hi=-1;continue}
+    const a=(-extent-x)/v,b=(extent-x)/v
+    lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
+   }
+   if(hi>lo){
+    if(!run||lo>0){run={rgb:leg.rgb,coords:[]};runs.push(run)}
+    const n=Math.ceil((hi-lo)*len/step)
+    for(let j=run.coords.length?1:0;j<=n;j++){
+     const t=lo+(hi-lo)*j/n,x=prev.x+t*dx,y=prev.y+t*dy
+     const gx=Math.floor(x/gap),gy=Math.floor(y/gap)
+     const q={x,y,gx,gy,id,u:dx/len,v:dy/len,d:total+t*len}
+     run.coords.push(q)
+     const index=key(gx,gy)
+     if(!grid.has(index))grid.set(index,[])
+     grid.get(index).push(q)
+    }
+   }
+   if(hi<1||hi<=lo)run=null
+   total+=len;prev=p
+  }
+ }
+ for(const run of runs)for(const p of run.coords){
+  const near=new Map([[p.id,p]])
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+   const cell=grid.get(key(p.gx+i,p.gy+j))
+   if(!cell)continue
+   for(const q of cell){
+    if(p.id===q.id||Math.abs(p.u*q.u+p.v*q.v)<.88||Math.abs((q.x-p.x)*p.u+(q.y-p.y)*p.v)>step)continue
+    const dist=(q.x-p.x)**2+(q.y-p.y)**2,old=near.get(q.id)
+    if(dist<gap*gap&&(!old||dist<(old.x-p.x)**2+(old.y-p.y)**2))near.set(q.id,q)
+   }
+  }
+  const ids=[...near.keys()].sort((a,b)=>a-b),axis=near.get(ids[0])
+  let offset=(ids.indexOf(p.id)-(ids.length-1)/2)*gap
+  for(const q of near.values())offset+=((q.y-p.y)*axis.u-(q.x-p.x)*axis.v)/ids.length
+  p.ox=-axis.v*offset;p.oy=axis.u*offset
+ }
+ for(const run of runs){
+  const pts=run.coords
+  run.coords=pts.map((p,i)=>{
+   let x=0,y=0,sum=0
+   for(let j=Math.max(0,i-3);j<=Math.min(i+3,pts.length-1);j++){
+    const weight=4-Math.abs(i-j)
+    x+=weight*pts[j].ox;y+=weight*pts[j].oy;sum+=weight
+   }
+   const taper=Math.min(1,(p.d-pts[0].d)/gap,(pts.at(-1).d-p.d)/gap)
+   return {x:p.x+x*taper/sum,y:p.y+y*taper/sum,d:p.d}
+  })
+ }
+ return runs
+}
 const driveVertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec2 position;
 layout(location=1) in vec2 path;
 layout(location=2) in vec3 color;
 uniform vec2 viewport;
+uniform mat3 ground;
 out vec2 route;
 out vec3 ink;
 void main(){
- gl_Position=vec4(position/viewport*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+ vec3 p=ground*vec3(position,1.);
+ gl_Position=vec4(p.xy/viewport*vec2(2.,-2.)+vec2(-1.,1.)*p.z,0.,p.z);
  route=path;ink=color;
 }`
 const driveFragment=`#version 300 es
@@ -189,20 +287,18 @@ void main(){
  if(route.x-x>.001)white*=smoothstep(-.4,.4,boundary);
  pixel=vec4(mix(ink,vec3(1.),white),1.);
 }`
-function driveMesh(legs,project,w,h,r){
+function driveMesh(legs,r){
  const line=[]
  for(const leg of legs){
   const rgb=leg.rgb,points=[]
-  let total=0
   for(const coord of leg.coords){
-   const {x,y}=project(coord),a=points.at(-1)
+   const {x,y,d}=coord,a=points.at(-1)
    if(a){
     const len=Math.hypot(x-a.x,y-a.y)
     if(!len)continue
     a.u=(x-a.x)/len;a.v=(y-a.y)/len
-    total+=len
    }
-   points.push({x,y,d:total})
+   points.push({x,y,d})
   }
   if(points.length<2)continue
   const vertex=(x,y,d,t)=>line.push(x,y,d,t,...rgb)
@@ -218,8 +314,6 @@ function driveMesh(legs,project,w,h,r){
   }
   for(let i=0;i<points.length-1;i++){
    const a=points[i],b=points[i+1],{u,v}=a
-   if(Math.max(a.x,b.x)<-16||Math.min(a.x,b.x)>w+16||
-      Math.max(a.y,b.y)<-16||Math.min(a.y,b.y)>h+16)continue
    const edge=(p,t)=>vertex(p.x-v*t,p.y+u*t,p.d,t)
    edge(a,r);edge(a,-r);edge(b,r);edge(b,r);edge(a,-r);edge(b,-r)
    const angle=Math.atan2(v,u)
@@ -252,7 +346,7 @@ function installDriveLayer(map,features){
  const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
  const legs=driving.map(f=>{
   swatch.fillStyle=f.properties.ink;swatch.fillRect(0,0,1,1)
-  return {coords:f.geometry.coordinates,rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
+  return {coords:f.geometry.coordinates.map(([lng,lat])=>groundPoint(lng,lat)),rgb:Array.from(swatch.getImageData(0,0,1,1).data.slice(0,3),c=>c/255)}
  })
  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1'
  canvas.setAttribute('aria-hidden','true')
@@ -267,9 +361,9 @@ function installDriveLayer(map,features){
  }
  const uniform=name=>gl.getUniformLocation(program,name)
  const periodLoc=uniform('period'),radiusLoc=uniform('radius')
- const viewport=uniform('viewport'),offset=uniform('offset')
+ const viewport=uniform('viewport'),offset=uniform('offset'),ground=uniform('ground')
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
- let dirty=true,active=true,removed=false,frame=0,count=0,scale,phase=0,last=null
+ let dirty=true,active=true,removed=false,frame=0,count=0,scale,phase=0,last=null,cache=null
  function draw(now){
   frame=0
   if(removed||!active||document.hidden)return
@@ -284,10 +378,19 @@ function installDriveLayer(map,features){
    gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(viewport,w,h)
    scale=driveScale(map.getZoom())
    gl.uniform1f(periodLoc,scale.period);gl.uniform1f(radiusLoc,scale.radius)
-   const mesh=driveMesh(legs,p=>map.project(p),w,h,scale.radius)
-   bind(buffer)
-   gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
-   count=mesh.vertices.length/7
+   const plane=routePlane(map,w,h)
+   const m=plane.matrix,shift=cache&&plane.local(cache.origin)
+   if(cache&&cache.scale===plane.scale&&Math.max(Math.abs(shift.x),Math.abs(shift.y))+plane.extent<=cache.extent){
+    // Translate the cached ground mesh while panning, pitching or rotating.
+    for(let i=0;i<3;i++)m[i+6]+=m[i]*shift.x+m[i+3]*shift.y
+   }else{
+    cache={origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
+    const mesh=driveMesh(groundLanes(legs,plane.local,cache.extent,scale.radius),scale.radius)
+    bind(buffer)
+    gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
+    count=mesh.vertices.length/7
+   }
+   gl.uniformMatrix3fv(ground,false,m)
   }
   gl.clear(gl.COLOR_BUFFER_BIT)
   if(!motion.matches&&last!==null)phase=(phase+(now-last)*.001*scale.speed/scale.period)%1
