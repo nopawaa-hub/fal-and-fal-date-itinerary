@@ -159,7 +159,11 @@ async function styledMap(){
   if(l.type==='line'&&road.test(id)){
    const outline=/case|casing|outline|border/.test(id)
    p['line-color']=outline?(dark?'#402338':'#d89aad'):/motorway|highway|trunk|primary/.test(id)?'#f69abd':dark?'#ba7998':'#ffd6e3'
-   if(hybrid)p['line-opacity']=outline?.9:.68
+   if(hybrid)p['line-opacity']=outline ? .95 : .85
+   else if(typeof p['line-opacity']==='number'){
+    const alpha=p['line-opacity']
+    if(alpha>0&&alpha<1)p['line-opacity']=alpha+(1-alpha)*.5
+   }
   }
   if(mapPalettes[theme])paintPalette(l,id,p,mapPalettes[theme],hybrid,road)
   if(l.type!=='symbol')continue
@@ -176,7 +180,8 @@ async function styledMap(){
 // Distances, transverse offsets and animation speed are all in CSS pixels.
 function driveScale(zoom){
  const t=Math.max(0,Math.min(1,(zoom-10)/5)),k=t*t*(3-2*t)
- return {radius:1.8+2.7*k,period:72+98*k,speed:9+41*k}
+ const laneRadius=1.8+2.7*k
+ return {laneRadius,radius:1.25*laneRadius,period:72+98*k,speed:9+41*k}
 }
 // Work in flat Mercator map pixels, before bearing and pitch are applied.
 function groundPoint(lng,lat){
@@ -477,9 +482,9 @@ function driveMesh(legs,r){
  }
  return {vertices:new Float32Array(line),ranges}
 }
-const coinLift=1.75
+const coinLift=3.25,coinRadius=6.8,coinReachPx=coinRadius*1.14
 function stopMesh(stops,local,extent){
- const out=[],sides=48,radius=5.1,thickness=3,height=54
+ const out=[],sides=48,radius=coinRadius,thickness=4.5,height=54
  for(const {point,rgb,z=3} of stops){
   const {x,y}=local(point)
   if(Math.max(Math.abs(x),Math.abs(y))>extent)continue
@@ -649,7 +654,7 @@ function installDriveLayer(map,features,pins,refreshLabels){
     for(let i=0;i<3;i++)m[i+6]+=m[i]*shift.x+m[i+3]*shift.y
    }else{
     cache={origin:plane.origin,scale:plane.scale,extent:plane.extent+220}
-    runs=groundLanes(legs,plane.local,cache.extent,scale.radius,zoom)
+    runs=groundLanes(legs,plane.local,cache.extent,scale.laneRadius,zoom)
     highlight=null
     const mesh=driveMesh(runs,scale.radius)
     bind(buffer)
@@ -1207,7 +1212,7 @@ if(point&&hasCoins){
  if(depth>0){
   const pitch=viewer.getPitch()*Math.PI/180
   point.y-=(z+coinLift)*Math.sin(pitch)/depth
-  div.coinReach=5.8/depth
+  div.coinReach=coinReachPx/depth
  }
 }
 if(!point||point.x<0||point.x>w||point.y<0||point.y>h){div.style.display='none';continue}
@@ -1222,7 +1227,7 @@ const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offse
 if(!moving||!offset)div.pinOffset={x:pos.l-x,y:pos.t-y}
 div.style.transform='translate3d('+pos.l+'px,'+pos.t+'px,0)'
 occupied.push(pos)
-lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),hasCoins&&(div.coinReach||5.8))
+lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),hasCoins&&(div.coinReach||coinReachPx))
 
 }
 leaders.innerHTML=lines
