@@ -1,4 +1,7 @@
 const paths={
+parking:'M8 21V4h6a5 5 0 1 1 0 10H8',
+general:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+categoryBack:'M20 12H4m7-7-7 7 7 7',
 coffee:'M3 9h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM17 10h2a3 3 0 0 1 0 6h-2M6 3v3m5-3v3m5-3v3',
 heart:'M12 21 3 12C-2 4 8 0 12 7c4-7 14-3 9 5z',
 bag:'M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4',
@@ -249,12 +252,63 @@ function categoryRows(stops,row){
  for(const s of stops)for(const {name,price} of itemsOf(s))sums.set(name,(sums.get(name)||0)+price)
  return Array.from(sums,([name,n])=>row(esc(name),n)).join('')
 }
+const budgetIcons=[
+ ['food','#82b84e'],['coffee','#db9752'],['bed','#6088cf'],
+ ['parking','#4aa9bd'],['route','#b98062'],['play','#9967d9'],
+ ['bag','#de669e'],['car','#449c99'],['general','#84909f']
+]
+function categoryBadge(index){
+ const [icon,color]=index==='new'?['plus','#577b44']:budgetIcons[index]||['heart','#bd6485']
+ return `<span class=categoryBadge style="--badge:${color}">${I(icon)}</span>`
+}
+function chooseBudgetCategory(choices,field,custom,trigger){
+ const sheet=document.createElement('dialog')
+ sheet.className='budgetPicker'
+ sheet.setAttribute('aria-labelledby','categoryHeading')
+ const tile=(key,name)=>`<label class=categoryTile><input type=radio name=pick value="${key}" aria-label="${esc(name)}" ${field.value===String(key)?'checked':''}>
+ ${categoryBadge(key)}<span class=categoryTick>${I('check')}</span><span class=categoryText>${esc(name==='Accommodation'?'Stay':name)}</span></label>`
+ sheet.innerHTML=`<form><div class="row categoryHeading"><button type=button aria-label="Back" class=icon>${I('categoryBack')}</button><h2 id=categoryHeading>Category</h2></div>
+ <div class=categoryScroll><div class=categoryGrid role=radiogroup aria-label="Budget category">${choices.map((name,i)=>tile(i,name)).join('')}${tile('new','Custom')}</div>
+ <div class=categoryNew hidden><label>Category name<input name=customName maxlength=50 placeholder="e.g. Photo booth"></label></div></div>
+ <button class="solid full" type=submit>Done</button></form>`
+ document.body.append(sheet)
+ const form=sheet.querySelector('form'),input=form.elements.customName,extra=sheet.querySelector('.categoryNew')
+ input.value=custom.value
+ function sync(){
+  extra.hidden=form.elements.pick.value!=='new'
+  input.required=!extra.hidden
+  input.setCustomValidity('')
+ }
+ sync()
+ input.oninput=()=>input.setCustomValidity('')
+ form.onchange=e=>{if(e.target.name==='pick'){sync();if(!extra.hidden){input.focus();input.scrollIntoView({block:'nearest'})}}}
+ sheet.querySelector('.icon').onclick=()=>sheet.close()
+ sheet.onclose=()=>{sheet.remove();trigger.focus({preventScroll:true})}
+ form.onsubmit=e=>{
+  e.preventDefault()
+  let key=form.elements.pick.value
+  if(key==='new'){
+   const name=input.value.trim()
+   if(!name){input.setCustomValidity('Enter a category name.');input.reportValidity();return}
+   const existing=choices.indexOf(name)
+   if(existing>=0)key=String(existing)
+   custom.value=name
+  }
+  field.value=key
+  trigger.innerHTML=categoryBadge(key)+'<span>'+esc(key==='new'?custom.value:choices[key])+'</span>'+chevron
+  sheet.close()
+ }
+ sheet.showModal()
+ sheet.querySelector('input:checked').closest('label').scrollIntoView({block:'nearest'})
+}
 function editCosts(i,j=-1){
  const s=state.days[day][i],items=itemsOf(s),item=items[j]
  const choices=[...new Set([...categories,...state.days.flat().flatMap(itemsOf).map(x=>x.name)])]
+ const selected=item?choices.indexOf(item.name):0
  show(item?'Edit budget item':'Add budget',`<strong>${esc(s.n)}</strong>
- <label>Subcategory<select name=kind onchange="toggleCustom(this)">${choices.map((c,k)=>`<option value="${k}" ${item?.name===c?'selected':''}>${esc(c)}</option>`).join('')}<option value="new">+ Custom category</option></select></label>
- <div hidden><label>Category name<input name=custom maxlength=50 placeholder="e.g. Photo booth"></label></div>
+ <input type=hidden name=kind value="${selected}"><input type=hidden name=custom>
+ <label for=pickBudgetCategory>Category</label>
+ <button type=button class="outline full categoryTrigger" id=pickBudgetCategory aria-haspopup=dialog>${categoryBadge(selected)}<span>${esc(choices[selected])}</span>${chevron}</button>
  ${moneyField('Price for two (RM)','price',item?.price,true)}
  ${item?'<button class="red outline full" type=button id=deleteItem>Remove item</button>':''}`,v=>{
  const name=v.kind==='new'?v.custom.trim():choices[+v.kind]
@@ -262,13 +316,9 @@ function editCosts(i,j=-1){
  items.splice(item?j:items.length,item?1:0,{name,price:cents(v.price)})
  s.items=items;delete s.costs
  })
+ const trigger=$('pickBudgetCategory'),fields=modal.querySelector('form').elements
+ trigger.onclick=()=>chooseBudgetCategory(choices,fields.kind,fields.custom,trigger)
  if(item)$('deleteItem').onclick=()=>{items.splice(j,1);s.items=items;delete s.costs;dismissEditor();save()}
-}
-function toggleCustom(select){
- const box=select.closest('label').nextElementSibling
- box.hidden=select.value!=='new'
- box.querySelector('input').required=!box.hidden
- if(!box.hidden)box.querySelector('input').focus()
 }
 function costList(s,i){
  return `<div class=expenseGroup><div class=costStop><span>${esc(s.n)}<small>${esc(places[s.p][0])}</small></span><b>${rm(subtotal(s))}</b></div>

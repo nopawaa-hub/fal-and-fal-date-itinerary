@@ -466,3 +466,26 @@ body .whole .surface .daypin{z-index:2;overflow:hidden auto;max-height:155px;bor
 body .whole .surface .daypin button[data-stop]{background:#fff!important;color:#4b633a!important}
 body .whole .surface .daypin button[data-stop]+button{border-top:1px solid #efdfe5!important}
 body .whole .surface .daypin button[data-stop].active{background:var(--pin)!important;color:white!important}
+.categoryTrigger{display:flex;align-items:center;gap:12px;padding:9px 12px}
+.categoryTrigger>span:nth-child(2){flex:1;overflow-wrap:anywhere;text-align:left}
+.categoryBadge,.categoryTick{display:grid;place-items:center;flex:none;background:var(--badge);border-radius:50%;color:white}
+.categoryBadge{width:36px;height:36px}
+.categoryBadge svg{width:53%;height:53%;stroke-width:2.25}
+dialog.budgetPicker{padding:0;width:min(460px,96vw);max-height:92dvh;overflow:hidden}
+.budgetPicker form{display:flex;flex-direction:column;max-height:90dvh;padding:16px 14px max(16px,env(safe-area-inset-bottom));gap:13px}
+.categoryHeading h2{margin:0}
+.categoryScroll{overflow:auto;overscroll-behavior:contain;padding:8px 0}
+.categoryGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 4px}
+.categoryTile{position:relative;cursor:pointer;margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;--size:clamp(52px,15vw,68px);text-align:center;color:#74665f;font-weight:400;font-size:clamp(12px,3.2vw,14px)}
+.categoryTile input[type=radio]{position:absolute;width:1px;height:1px;opacity:0;padding:0;margin:0}
+.categoryTile .categoryBadge{width:var(--size);height:var(--size);transition:transform .18s ease}
+.categoryText{max-width:100%;overflow-wrap:anywhere}
+.categoryTick{display:none;position:absolute;left:calc(50% + var(--size)*.27);top:-3px;background:#503526;width:22px;height:22px;border:2px solid white}
+.categoryTick svg{width:14px;height:14px;stroke-width:3}
+.categoryTile input:checked~.categoryTick{display:grid}
+.categoryTile input:checked~.categoryText{font-weight:750;color:#473124}
+.categoryTile input:checked+.categoryBadge{box-shadow:0 0 0 2px white,0 2px 8px #51352266}
+.categoryTile input:focus-visible+.categoryBadge{outline:3px solid #573926;outline-offset:3px}
+.categoryTile:active .categoryBadge{transform:scale(.93)}
+.categoryNew{padding:4px 8px}
+.budgetPicker .solid{flex:none;min-height:46px}
