@@ -501,8 +501,5 @@ body .expenseRow .expenseDelete{flex:0 0 44px;width:44px;height:44px;color:#a32e
 body .expenseRow .expenseDelete:hover{background:#fbe1eb}
 body #modal .solid.confirmExpenseDelete{background:#a32e50;color:white}
 
-/* The sync banner and search results already display this information. */
-main > #content + div { font-size: 0 !important; }
-main > #content + div > div,
-main > #syncStrip ~ #content + div { display: none; }
-main > #content + div > #save { font-size: 12px; }
+/* Hide duplicate status and credits above the dedication on every trip. */
+main > #content + div { display: none !important; }
