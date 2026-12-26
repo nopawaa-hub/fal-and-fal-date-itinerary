@@ -503,3 +503,19 @@ body #modal .solid.confirmExpenseDelete{background:#a32e50;color:white}
 
 /* Hide duplicate status and credits above the dedication on every trip. */
 main > #content + div { display: none !important; }
+
+/* Keep the dates below the responsive navigation. */
+header {position:sticky;top:0;z-index:22}
+#tabs {
+ position:sticky;top:calc(var(--fal-head,90px) + 4px);z-index:21;
+ background:#fff4f8;opacity:1;transition:opacity .12s ease-out;
+ -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+#tabs.dateIdle{
+ opacity:.78;transition:opacity .55s ease;
+}
+#tabs:has(:focus-visible),#tabs:active {opacity:1!important;transition:none!important}
+html {scroll-padding-top:var(--fal-stack,160px)}
+#whole {scroll-margin-top:0}
+@media(min-width:1230px){.view0.hasmap .whole{top:var(--fal-stack,160px)}}
+@media(prefers-reduced-motion:reduce){#tabs,#tabs.dateIdle{transition:none!important}}
