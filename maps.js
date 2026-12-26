@@ -473,8 +473,9 @@ function driveMesh(legs,r){
  }
  return {vertices:new Float32Array(line),ranges}
 }
+const coinLift=1.75
 function stopMesh(stops,local,extent){
- const out=[],sides=48,radius=8,thickness=2.6,height=54
+ const out=[],sides=48,radius=5.1,thickness=3,height=54
  for(const {point,rgb,z=3} of stops){
   const {x,y}=local(point)
   if(Math.max(Math.abs(x),Math.abs(y))>extent)continue
@@ -482,7 +483,7 @@ function stopMesh(stops,local,extent){
    const a=i*2*Math.PI/sides
    return [x+radius*Math.cos(a),y+radius*Math.sin(a),.62+.14*Math.cos(a),a]
   })
-  const vertex=([u,v],dz,t,shade,color=rgb)=>out.push(u,v,t,shade,...color,z+dz-thickness)
+  const vertex=([u,v],dz,t,shade,color=rgb)=>out.push(u,v,t,shade,...color,z+coinLift+dz-thickness)
   function wall(a,b,beam){
    const put=(p,top)=>beam?vertex(p,thickness+height*top,top,p[3]):vertex(p,thickness*top,-1,p[2])
    put(a,0);put(b,0);put(b,1)
@@ -1035,10 +1036,10 @@ if(score<best){best=score;position={l,t,r,b}}
 }
 return position
 }
-function speechTail(rect,x,y,selected,ink,hasCoins){
- if(hasCoins){
+function speechTail(rect,x,y,selected,ink,coinReach){
+ if(coinReach){
   const dx=(rect.l+rect.r)/2-x,dy=(rect.t+rect.b)/2-y
-  const reach=7/(Math.hypot(dx,dy)||1)
+  const reach=coinReach/(Math.hypot(dx,dy)||1)
   x+=dx*reach;y+=dy*reach
  }
  const {l,r,t,b}=rect
@@ -1053,25 +1054,42 @@ function speechTail(rect,x,y,selected,ink,hasCoins){
  const paper=selected?ink:'#fff'
  const line=k<1?'<path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="white" stroke-width="4"/><path d="M'+tx+' '+ty+' L'+x+' '+y+'" stroke="'+ink+'" stroke-width="2"/>':''
  const path='M'+(ax-u)+' '+(ay-v)+' L'+tx+' '+ty+' Q'+(ax+u*.2)+' '+(ay+v*.2)+' '+(ax+u)+' '+(ay+v)
- return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/>'+(hasCoins?'':'<circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>')
+ return line+'<path d="'+path+'" stroke="'+ink+'" fill="'+paper+'" stroke-linejoin="round" stroke-width="2"/>'+(coinReach?'':'<circle cx="'+x+'" cy="'+y+'" r="4" fill="'+ink+'" stroke="white" stroke-width="1.7"/>')
+}
+// Join the displayed ends at one coin without mutating TomTom's cached polyline.
+function fuseEndpoints(coords,ids,anchors){
+ const result=coords.slice()
+ ids.forEach((id,i)=>{
+  const pt=anchors.get(id),end=i?coords.at(-1):coords[0]
+  if(!pt||pt.lng===end[0]&&pt.lat===end[1])return
+  const joint=[pt.lng,pt.lat]
+  if(i)result.push(joint)
+  else result.unshift(joint)
+ })
+ return result
 }
 function buildDayMap(box){
 if(box.selectStop||!box.isConnected)return
 const a=plans[day],sections=daySections(a),get=q=>box.querySelector(q),surface=get('.surface'),canvas=get('.canvas'),layer=get('.pinlayer'),msg=get('.mapmsg'),card=get('.focuscard')
 let hasCoins=false,selected=-1,viewer=null,project,fit,disposed=false
 const features=[]
+// Use the rendered road endpoint even for user-created destinations whose
+// saved coordinates can be inside a building or across a car park.
 const anchors=new Map()
-for(const sec of driveSections(a)){
+for(const sec of [...driveSections(a),...sections.filter(s=>s.mode==='WALK')]){
  const result=roadResults.get(routeBody(sec))
- result?.legs.forEach((l,index)=>{
- for(const [id,loc] of [[sec.ids[index],l.start],[sec.ids[index+1],l.end]])if((id<15||!hasCoords(id))&&loc&&!anchors.has(id))anchors.set(id,{lat:loc.latitude,lng:loc.longitude})
+ result?.legs.forEach(({coords},index)=>{
+  if(coords.length<2)return
+  for(const [id,[lng,lat]] of [[sec.ids[index],coords[0]],[sec.ids[index+1],coords.at(-1)]]){
+   if(!anchors.has(id))anchors.set(id,{lng,lat})
+  }
  })
 }
 const allPins=a.map(stop=>({stop,pt:anchors.get(stop.p)||routePoint(stop.p)})).filter(({pt})=>Number.isFinite(pt.lat)&&Number.isFinite(pt.lng))
 const pins=[]
 for(const pin of allPins){
  const group=pins.find(g=>g.stop.p===pin.stop.p||Math.hypot(g.pt.lat-pin.pt.lat,g.pt.lng-pin.pt.lng)<.00005)
- if(group)group.stops.push(pin.stop)
+ if(group){group.stops.push(pin.stop);anchors.set(pin.stop.p,group.pt)}
  else pins.push({...pin,stops:[pin.stop]})
 }
 const points=[...new Map(pins.map(({pt})=>[pt.lat+','+pt.lng,pt])).values()]
@@ -1097,7 +1115,11 @@ if(point&&hasCoins){
  const origin=pinPlane.origin,p=groundPoint(pt.lng,pt.lat)
  const m=pinPlane.matrix,scale=pinPlane.scale
  const depth=1+scale*((p[0]-origin[0])*m[2]+(p[1]-origin[1])*m[5])
- if(depth>0)point.y-=z*Math.sin(viewer.getPitch()*Math.PI/180)/depth
+ if(depth>0){
+  const pitch=viewer.getPitch()*Math.PI/180
+  point.y-=(z+coinLift)*Math.sin(pitch)/depth
+  div.coinReach=5.8/depth
+ }
 }
 if(!point||point.x<0||point.x>w||point.y<0||point.y>h){div.style.display='none';continue}
 div.style.display='flex'
@@ -1111,7 +1133,7 @@ const pos=moving&&offset?{l:x+offset.x,t:y+offset.y,r:x+offset.x+width,b:y+offse
 if(!moving||!offset)div.pinOffset={x:pos.l-x,y:pos.t-y}
 div.style.transform='translate3d('+pos.l+'px,'+pos.t+'px,0)'
 occupied.push(pos)
-lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),hasCoins)
+lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!==null,div.style.getPropertyValue('--pin'),hasCoins&&(div.coinReach||5.8))
 
 }
 leaders.innerHTML=lines
@@ -1156,6 +1178,7 @@ async function start(){
  const result=roadResults.get(routeBody(sec))
  result?.legs.forEach(({coords:coordinates},index)=>{
   if(coordinates.length<2)return
+  coordinates=fuseEndpoints(coordinates,sec.ids.slice(index,index+2),anchors)
   bounds.push(...coordinates)
   features.push({type:'Feature',properties:{mode:sec.mode,ends:sec.ids.slice(index,index+2),ink:pinColor(sec.targets[index])},geometry:{type:'LineString',coordinates}})
  })
