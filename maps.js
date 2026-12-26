@@ -158,57 +158,6 @@ function driveScale(zoom){
  const t=Math.max(0,Math.min(1,(zoom-10)/5)),k=t*t*(3-2*t)
  return {radius:1.8+2.7*k,period:72+98*k,speed:9+41*k}
 }
-// Bisect gaps as the route grows. Existing centres keep the same fraction
-// of the route, and only the new intermediates fade in during a zoom.
-function arrowTracks(points,total,rgb,w,h){
- const tracks=[]
- if(total<24)return tracks
- const level=Math.max(0,Math.log2(total/120)),n=2**Math.floor(level)
- const gap=total/n,blend=Math.min(1,(level-Math.floor(level))*2.8)
- function at(d){
-  let lo=0,hi=points.length-1
-  while(hi-lo>1){const m=(lo+hi)>>1;if(points[m].d<=d)lo=m;else hi=m}
-  const a=points[lo],s=Math.max(0,Math.min(total,d))-a.d
-  return [a.x+a.u*s,a.y+a.v*s]
- }
- // Only keep anchors near visible spans, including their forward travel.
- const candidates=new Set()
- for(let i=1;i<points.length;i++){
-  const a=points[i-1],b=points[i]
-  let left=a.d,right=b.d
-  for(const [x,u,size] of [[a.x,a.u,w],[a.y,a.v,h]]){
-   if(!u){if(x< -70||x>size+70)right=-1;continue}
-   const l=(-70-x)/u,k=(size+70-x)/u
-   left=Math.max(left,a.d+Math.min(l,k));right=Math.min(right,a.d+Math.max(l,k))
-  }
-  for(let m=Math.max(1,Math.ceil(left*2/gap));m<2*n&&m*gap/2<=right;m++)candidates.add(m)
- }
- for(const m of candidates){
-  const opacity=(m%2&&n>1?blend:1)*Math.min(1,(total-24)/20)
-  if(!opacity)continue
-  const center=m*gap/2
-  tracks.push({at,center,rgb,opacity,travel:Math.min(46,center*.8,(total-center)*.8),phase:(center/total)*.42})
- }
- return tracks
-}
-function arrowFrame(tracks,radius,seconds,still){
- const vertices=[],scale=.58+.42*(radius-1.8)/2.7
- for(const {at,center,rgb,opacity,travel,phase} of tracks){
-  const t=still ? .5 : (seconds/1.95+phase)%1
-  const alpha=opacity*Math.max(0,Math.min(1,t/.12,(.81-t)/.19))
-  if(alpha<=0)continue
-  const d=center+travel*(still?0:1-(1-Math.min(1,t/.78))**2-.5)
-  const [x,y]=at(d),[ax,ay]=at(d-6*scale),[bx,by]=at(d+6*scale)
-  const angle=Math.atan2(by-ay,bx-ax),u=Math.cos(angle)*scale,v=Math.sin(angle)*scale
-  const vertex=(s,q)=>vertices.push(x+s*u-q*v,y+s*v+q*u,-1,alpha,...rgb)
-  for(const sign of [-1,1]){
-   vertex(-7,sign*7);vertex(-3.2,sign*10.8);vertex(7.6,0)
-   vertex(-7,sign*7);vertex(7.6,0);vertex(0,0)
-  }
- }
- return new Float32Array(vertices)
-}
-
 const driveVertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec2 position;
@@ -230,8 +179,6 @@ uniform float period;
 uniform float radius;
 out vec4 pixel;
 void main(){
- // Negative distances belong to the separate animated chevron mesh.
- if(route.x<0.){pixel=vec4(ink*route.y,route.y);return;}
  float p=fract((route.x-offset)/period);
  float white=p<.15?mix(.70,.50,p/.15):
              p<.30?mix(.50,.25,(p-.15)/.15):
@@ -243,7 +190,7 @@ void main(){
  pixel=vec4(mix(ink,vec3(1.),white),1.);
 }`
 function driveMesh(legs,project,w,h,r){
- const line=[],tracks=[]
+ const line=[]
  for(const leg of legs){
   const rgb=leg.rgb,points=[]
   let total=0
@@ -269,7 +216,6 @@ function driveMesh(legs,project,w,h,r){
     }
    }
   }
-  tracks.push(...arrowTracks(points,total,rgb,w,h))
   for(let i=0;i<points.length-1;i++){
    const a=points[i],b=points[i+1],{u,v}=a
    if(Math.max(a.x,b.x)<-16||Math.min(a.x,b.x)>w+16||
@@ -285,7 +231,7 @@ function driveMesh(legs,project,w,h,r){
    }
   }
  }
- return {vertices:new Float32Array(line),tracks}
+ return {vertices:new Float32Array(line)}
 }
 function installDriveLayer(map,features){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
@@ -311,7 +257,6 @@ function installDriveLayer(map,features){
  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1'
  canvas.setAttribute('aria-hidden','true')
  host.insertBefore(canvas,host.querySelector('.maplibregl-control-container'))
- const arrowBuffer=gl.createBuffer()
  gl.useProgram(program)
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
  function bind(target){
@@ -324,8 +269,7 @@ function installDriveLayer(map,features){
  const periodLoc=uniform('period'),radiusLoc=uniform('radius')
  const viewport=uniform('viewport'),offset=uniform('offset')
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
- let dirty=true,active=true,removed=false,frame=0,count=0,tracks=[],scale,phase=0,last=null
- const epoch=performance.now()
+ let dirty=true,active=true,removed=false,frame=0,count=0,scale,phase=0,last=null
  function draw(now){
   frame=0
   if(removed||!active||document.hidden)return
@@ -343,7 +287,7 @@ function installDriveLayer(map,features){
    const mesh=driveMesh(legs,p=>map.project(p),w,h,scale.radius)
    bind(buffer)
    gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW)
-   count=mesh.vertices.length/7;tracks=mesh.tracks
+   count=mesh.vertices.length/7
   }
   gl.clear(gl.COLOR_BUFFER_BIT)
   if(!motion.matches&&last!==null)phase=(phase+(now-last)*.001*scale.speed/scale.period)%1
@@ -351,12 +295,6 @@ function installDriveLayer(map,features){
   gl.uniform1f(offset,motion.matches?0:phase*scale.period)
   bind(buffer)
   gl.drawArrays(gl.TRIANGLES,0,count)
-  const arrows=arrowFrame(tracks,scale.radius,(now-epoch)/1000,motion.matches)
-  if(arrows.length){
-   bind(arrowBuffer)
-   gl.bufferData(gl.ARRAY_BUFFER,arrows,gl.DYNAMIC_DRAW)
-   gl.drawArrays(gl.TRIANGLES,0,arrows.length/7)
-  }
   if(!motion.matches&&count)schedule()
  }
  function schedule(){if(!frame&&!removed&&active&&!document.hidden)frame=requestAnimationFrame(draw)}
@@ -370,7 +308,7 @@ function installDriveLayer(map,features){
   removed=true;cancelAnimationFrame(frame);observer.disconnect()
   motion.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
-  gl.deleteBuffer(arrowBuffer);gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
+  gl.deleteBuffer(buffer);gl.deleteProgram(program);canvas.remove()
  })
  schedule()
  return true
@@ -886,7 +824,7 @@ async function start(){
  map.addLayer({id:'day-route-casing',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff7fa','line-width':9}})
  map.addLayer({id:'day-route-line',type:'line',source:'day-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','ink'],'line-width':6.5}})
  routeArrow(map)
- map.addLayer({id:'day-route-direction',source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-size':0.8,'icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
+ map.addLayer({id:'day-route-direction',filter:['==',['get','mode'],'WALK'],source:'day-route',type:'symbol',layout:{'symbol-placement':'line','symbol-spacing':54,'icon-image':'fal-forward','icon-size':0.8,'icon-rotation-alignment':'map','icon-keep-upright':false,'icon-allow-overlap':true,'icon-ignore-placement':true}})
  }
  map.on('style.load',drawRoutes);map.on('idle',drawRoutes);map.on('load',drawRoutes);map.on('move',layout);map.on('moveend',layout);map.on('resize',layout)
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
