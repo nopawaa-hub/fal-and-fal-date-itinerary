@@ -520,13 +520,33 @@ html {scroll-padding-top:var(--fal-stack,160px)}
 @media(min-width:1230px){.view0.hasmap .whole{top:var(--fal-stack,160px)}}
 @media(prefers-reduced-motion:reduce){#tabs,#tabs.dateIdle{transition:none!important}}
 
-/* Quiet inline disclosures, with a generous tap target. */
-details.tripHelp{margin:4px 0;font-size:13px;line-height:1.5;color:#604638}
-body details.tripHelp>summary{display:flex;width:fit-content;max-width:100%;min-height:38px;padding:4px 8px 4px 2px;gap:7px;border-radius:12px;font-size:13px;cursor:pointer}
-.tripHelp>summary>span{display:inline-grid;place-items:center;flex:none;width:19px;height:19px;border:1.5px solid currentColor;border-radius:50%;font:700 14px Georgia,serif}
-body details.tripHelp[open]>summary{padding-inline:9px}
-.tripHelp>summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
-.tripHelpBody{background:#fff1f5;border-radius:12px;padding:9px 12px;margin:4px 0 10px;overflow-wrap:anywhere}
-.tripHelpBody :is(p,small,.routeSource){display:block;margin:3px 0;font:inherit;color:inherit}
 .routeStatus{display:block;color:var(--green);font-weight:600}
 .mapmsg:empty,.mapstatus:empty{display:none}
+
+/* Inline help floats above the page and open editors. */
+.helpLine{display:flex;align-items:center;gap:6px}
+.helpLine>label{flex:1;min-width:0}
+body button.infoMark,body .tripPop button.popClose{
+ display:inline-grid!important;place-items:center;flex:none;vertical-align:middle;
+ width:32px!important;height:32px!important;min-width:0!important;min-height:0!important;
+ margin:0!important;padding:0!important;border:none!important;background:transparent!important;
+ color:#476b39!important;box-shadow:none!important;cursor:pointer;border-radius:50%
+}
+body button.infoMark>span{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid;border-radius:50%;font:700 14px/1 Georgia,serif;letter-spacing:0}
+body button.infoMark:is(:hover,[aria-expanded=true])>span{color:white;background:#476b39;border-color:#476b39}
+body button.infoMark:focus-visible,body button.popClose:focus-visible{outline:2px solid #476b39}
+body .tripPop[hidden]{display:none!important}
+body div.tripPop{
+ position:fixed;inset:auto;box-sizing:border-box;margin:0;padding:10px 14px 14px;
+ width:min(310px,calc(100vw - 24px));max-height:65vh;max-height:65dvh;
+ overflow:auto;overscroll-behavior:contain;z-index:9999;
+ border:1px solid #e9d9d2;border-radius:17px;background:#fffdf9;
+ color:#513e33;box-shadow:0 6px 26px #3f251c2b;
+ font-family:inherit;font-size:14px;font-weight:400;line-height:1.5;
+ letter-spacing:normal;white-space:normal;text-align:left;text-transform:none;overflow-wrap:anywhere
+}
+.tripPop .popTop{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 -6px 4px 0}
+body .tripPop .popTop b{font-size:15px;font-weight:700;color:#503526}
+body .tripPop button.popClose{font:400 23px/1 sans-serif}
+body .tripHelpBody :is(p,small,.routeSource){display:block;margin:4px 0;font:inherit;color:inherit}
+body .tripHelpBody a{text-decoration:underline}

@@ -1,7 +1,84 @@
-// Keep contextual help next to its control. Native disclosure works on touch and keyboard.
+let helpSerial=0
 function tripHelp(label,content){
- return `<details class="tripHelp"><summary><span aria-hidden="true">i</span>${label}</summary><div class="tripHelpBody">${content}</div></details>`
+ const id='trip-tip-'+(++helpSerial)
+ return `<button type="button" class="infoMark" aria-label="${label}" aria-expanded="false" aria-controls="${id}" aria-haspopup="dialog"><span aria-hidden="true">i</span></button><div popover="auto" role="dialog" aria-label="${label}" class="tripPop" id="${id}" hidden><div class="popTop"><b>${label}</b><button type="button" class="popClose" aria-label="Close help">×</button></div><div class="tripHelpBody">${content}</div></div>`
 }
+;(()=>{
+ let active,delay
+ function clear(){
+  clearTimeout(delay)
+  if(!active)return
+  const {mark,pop}=active
+  active=null
+  mark.setAttribute('aria-expanded','false')
+  if(pop.hidePopover && pop.isConnected && pop.matches(':popover-open'))pop.hidePopover()
+  pop.hidden=true
+ }
+ function place(){
+  if(!active)return
+  const {mark,pop}=active
+  if(!mark.isConnected||!mark.getClientRects().length)return clear()
+  const r=mark.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight
+  const x=Math.min(innerWidth-w-12,Math.max(12,r.left+(r.width-w)/2))
+  const y=r.bottom+h+18<=innerHeight?r.bottom+5:r.top-h-5
+  pop.style.left=x+'px'
+  pop.style.top=Math.max(12,Math.min(innerHeight-h-12,y))+'px'
+ }
+ function open(mark,pinned){
+  clearTimeout(delay)
+  if(active?.mark===mark){active.pinned ||= pinned;return}
+  clear()
+  const pop=document.getElementById(mark.getAttribute('aria-controls'))
+  if(!pop)return
+  active={mark,pop,pinned}
+  pop.hidden=false
+  pop.showPopover?.()
+  mark.setAttribute('aria-expanded','true')
+  place()
+ }
+ document.addEventListener('pointerover',e=>{
+  if(e.pointerType!=='mouse')return
+  const mark=e.target.closest('.infoMark')
+  if(active&&!active.mark.isConnected)clear()
+  if(mark&&!active?.pinned)open(mark,false)
+  if(active?.pop.contains(e.target))clearTimeout(delay)
+ })
+ document.addEventListener('pointerout',e=>{
+  if(active&&!active.pinned&&(active.mark.contains(e.target)||active.pop.contains(e.target))){
+   clearTimeout(delay)
+   delay=setTimeout(clear,220)
+  }
+ })
+ document.addEventListener('pointerdown',e=>{
+  if(active&&!active.pop.contains(e.target)&&!active.mark.contains(e.target))clear()
+ },true)
+ document.addEventListener('click',e=>{
+  const mark=e.target.closest('.infoMark')
+  if(mark){
+   e.preventDefault()
+   if(active?.mark===mark&&active.pinned)clear()
+   else open(mark,true)
+  }else if(e.target.closest('.popClose')){
+   const target=active?.mark
+   clear()
+   target?.focus({preventScroll:true})
+  }
+ })
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&active){
+   e.preventDefault();e.stopPropagation()
+   const target=active.mark
+   clear();target.focus({preventScroll:true})
+  }
+ },true)
+ document.addEventListener('toggle',e=>{
+  if(active?.pop===e.target&&e.newState==='closed')clear()
+ },true)
+ document.addEventListener('scroll',e=>{
+  if(active&&e.target!==active.pop)place()
+ },true)
+ window.addEventListener('resize',place)
+})()
 function mapKey(k){return localStorage.getItem(k)||(typeof sharedKeys==='object'?sharedKeys[k]:null)}
 const pinColors=['#476b39','#ad4266','#365d97','#905425','#76509b','#007973','#ac3b30','#64562c','#9b428d','#286e87','#684034','#536194']
 function pinColor(i){return pinColors[i]||'hsl('+Math.round(i*137.508%360)+',58%,34%)'}
@@ -857,6 +934,7 @@ function fillPlace(c){
  else{f.p.value=-1;customFields();f.place.value=c.name;f.place.placeholder='';f.area.value=c.area||'Kuala Lumpur';f.lat.value=c.lat.toFixed(6);f.lng.value=c.lng.toFixed(6);f.park.value=c.park||''}
  f.p.form.updateActivity?.()
 }
+function placeHelp(){return tripHelp('Finding a place',(manualSearch()?'Press Search after typing. ':'Results appear as you type. ')+'Choose a result or tap the map. Drag the pin to adjust.'+(!mapKey(geoKey)?' Add Geoapify in Settings for more results.':''))}
 async function mountMap(box){
 if(box.loaded)return
 box.loaded=true
@@ -868,7 +946,7 @@ const searchButton=el('button'),frame=document.createElement('div'),overlay=docu
 frame.className='pickerFrame';overlay.className='pickerOverlay';tile.className='layerTile';tile.type='button'
 tile.onclick=()=>setLayer(!satellite);updateLayerTile(tile)
 searchButton.setAttribute('aria-label','Search');searchButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>'
-status.insertAdjacentHTML('afterend',tripHelp('Finding a place',(manualSearch()?'Press Search after typing. ':'Results appear as you type. ')+'Choose a result or tap the map. Drag the pin to adjust.'+(!mapKey(geoKey)?' Add Geoapify in Settings for more results.':'')))
+if(!isEdit)status.insertAdjacentHTML('afterend',placeHelp())
 el('.mapLayers').remove();overlay.append(input.parentElement,hits);frame.append(view,overlay,tile);body.prepend(frame)
 if(isEdit){
  const f=modal.querySelector('form').elements
@@ -988,8 +1066,8 @@ function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
 let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
-return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div>${roadStatus(a)==='TomTom'?'':'<small class="routeStatus">'+roadStatus(a)+'</small>'}
-${tripHelp('Map & driving notes','<div class="routeSource">Tap a route to highlight it. Tap again to cycle through overlapping drives or tap elsewhere to clear. Tap a numbered pin for stop details.</div>'+drivingNotes(day))}<div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
+return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan${tripHelp('Map & driving notes','<div class="routeSource">Tap a route to highlight it. Tap again to cycle through overlapping drives or tap elsewhere to clear. Tap a numbered pin for stop details.</div>'+drivingNotes(day))}</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div>${roadStatus(a)==='TomTom'?'':'<small class="routeStatus">'+roadStatus(a)+'</small>'}
+<div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
 buildDayMap(box);box.selectStop(i)
