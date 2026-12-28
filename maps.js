@@ -1,7 +1,7 @@
 let helpSerial=0
 function tripHelp(label,content){
  const id='trip-tip-'+(++helpSerial)
- return `<button type="button" class="infoMark" aria-label="${label}" aria-expanded="false" aria-controls="${id}" aria-haspopup="dialog"><span aria-hidden="true">i</span></button><div popover="auto" role="dialog" aria-label="${label}" class="tripPop" id="${id}" hidden><div class="popTop"><b>${label}</b><button type="button" class="popClose" aria-label="Close help">×</button></div><div class="tripHelpBody">${content}</div></div>`
+ return `<button type="button" class="infoMark" aria-label="${label}" aria-expanded="false" aria-controls="${id}" aria-haspopup="dialog"><span aria-hidden="true">i</span></button><div popover="manual" role="dialog" aria-label="${label}" class="tripPop" id="${id}" hidden><div class="popTop"><b>${label}</b><button type="button" class="popClose" aria-label="Close help">×</button></div><div class="tripHelpBody">${content}</div></div>`
 }
 ;(()=>{
  let active,delay
