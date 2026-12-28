@@ -519,3 +519,14 @@ html {scroll-padding-top:var(--fal-stack,160px)}
 #whole {scroll-margin-top:0}
 @media(min-width:1230px){.view0.hasmap .whole{top:var(--fal-stack,160px)}}
 @media(prefers-reduced-motion:reduce){#tabs,#tabs.dateIdle{transition:none!important}}
+
+/* Quiet inline disclosures, with a generous tap target. */
+details.tripHelp{margin:4px 0;font-size:13px;line-height:1.5;color:#604638}
+body details.tripHelp>summary{display:flex;width:fit-content;max-width:100%;min-height:38px;padding:4px 8px 4px 2px;gap:7px;border-radius:12px;font-size:13px;cursor:pointer}
+.tripHelp>summary>span{display:inline-grid;place-items:center;flex:none;width:19px;height:19px;border:1.5px solid currentColor;border-radius:50%;font:700 14px Georgia,serif}
+body details.tripHelp[open]>summary{padding-inline:9px}
+.tripHelp>summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.tripHelpBody{background:#fff1f5;border-radius:12px;padding:9px 12px;margin:4px 0 10px;overflow-wrap:anywhere}
+.tripHelpBody :is(p,small,.routeSource){display:block;margin:3px 0;font:inherit;color:inherit}
+.routeStatus{display:block;color:var(--green);font-weight:600}
+.mapmsg:empty,.mapstatus:empty{display:none}

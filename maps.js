@@ -1,3 +1,7 @@
+// Keep contextual help next to its control. Native disclosure works on touch and keyboard.
+function tripHelp(label,content){
+ return `<details class="tripHelp"><summary><span aria-hidden="true">i</span>${label}</summary><div class="tripHelpBody">${content}</div></details>`
+}
 function mapKey(k){return localStorage.getItem(k)||(typeof sharedKeys==='object'?sharedKeys[k]:null)}
 const pinColors=['#476b39','#ad4266','#365d97','#905425','#76509b','#007973','#ac3b30','#64562c','#9b428d','#286e87','#684034','#536194']
 function pinColor(i){return pinColors[i]||'hsl('+Math.round(i*137.508%360)+',58%,34%)'}
@@ -864,6 +868,7 @@ const searchButton=el('button'),frame=document.createElement('div'),overlay=docu
 frame.className='pickerFrame';overlay.className='pickerOverlay';tile.className='layerTile';tile.type='button'
 tile.onclick=()=>setLayer(!satellite);updateLayerTile(tile)
 searchButton.setAttribute('aria-label','Search');searchButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>'
+status.insertAdjacentHTML('afterend',tripHelp('Finding a place',(manualSearch()?'Press Search after typing. ':'Results appear as you type. ')+'Choose a result or tap the map. Drag the pin to adjust.'+(!mapKey(geoKey)?' Add Geoapify in Settings for more results.':'')))
 el('.mapLayers').remove();overlay.append(input.parentElement,hits);frame.append(view,overlay,tile);body.prepend(frame)
 if(isEdit){
  const f=modal.querySelector('form').elements
@@ -886,7 +891,7 @@ link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(
 if(isEdit){
  fillPlace(c)
  input.value=c.name;input.blur()
- status.textContent=api?'Drag the pin or tap to adjust.':'Location selected.'
+ status.textContent='Location selected.'
  pick.replaceChildren()
  return
 }
@@ -922,14 +927,14 @@ async function search(typeahead=false){
  if(n!==seq||!box.isConnected)return
  const remote=response.flatMap(p=>p.items),errors=response.filter(p=>p.error).map(p=>p.name+': '+p.error)
  results(distinctSearch(rankPlaces([...found,...remote],q,center||undefined)))
- status.textContent=(remote.length?'Choose a result to pin it.':'No online results. Try a more specific name or address.')+(!mapKey(geoKey)?' Add Geoapify in Settings for more results.':'')+(errors.length?' '+errors.join(' '):'')
+ status.textContent=(remote.length?'Choose a result to pin it.':'No online results. Try a more specific name or address.')+(errors.length?' '+errors.join(' '):'')
 }
 searchButton.onclick=search;input.onfocus=()=>input.select()
 let center=hasCoords(+p)?{lat:place[2],lng:place[3]}:{lat:3.139,lng:101.687};if(isEdit&&$('dest').value==='-1'){let f=modal.querySelector('form').elements;if(f.lat.value&&f.lng.value)center={lat:+f.lat.value,lng:+f.lng.value}}
 if(selected&&Number.isFinite(selected.lat)&&Number.isFinite(selected.lng))center={lat:selected.lat,lng:selected.lng}
 if(selected)input.value=selected.name
 if(!mapKey(keyName)){tile.hidden=true;status.textContent='Add your TomTom key for the map. You can still search using Geoapify if configured.';settingsLink(view);return}
-try{api=await pickerMap(view,center,choose,status);if(selected)api.pin(selected);status.textContent=(manualSearch()?'Tap the map or press Search.':'Type to search or tap the map.')+(!mapKey(geoKey)?' Add Geoapify in Settings to search more destinations.':'')}
+try{api=await pickerMap(view,center,choose,status);if(selected)api.pin(selected);status.textContent=''}
 catch(error){status.textContent=error.message;settingsLink(view)}
 }
 const pathRequests=new Map()
@@ -978,11 +983,13 @@ function timeButton(s){
 const label='Stop '+(s.i+1)+', '+s.n+', '+(departureTime(s)?'depart ':'')+stopTime(s)
 return `<button type=button data-stop="${s.i}" title="${esc(label)}" aria-label="${esc(label)}" onclick="focusDayStop(${s.i})"><span>${s.i+1}</span><time>${stopTime(s)}</time></button>`
 }
+function drivingNotes(day){return `<p class=note>${['Park once at 1 Utama and once at the Waterfront. Leave extra fuel margin for the Genting climb.','Combine both mall activities before heading to the gardens.','Walk from KLCC to Saloma Link and back to avoid another parking search.','Refuel near the handover point and leave time for inspection.'][day]}</p><small>TomTom supplies road distances and driving times when available. Estimated legs use preset distances or a road allowance. Detours can change actual mileage.</small>`}
 function dayOverview(a,dist){
 if(!a.length)return ''
 let mins=driveMinutes(a)
 let start=Math.min(a[0].depart,plannedTime(a[0])),finish=a.at(-1).end
-return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div><small class="routeSource">${roadStatus(a)}</small><div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
+return `<section id=whole class="whole panel"><div class="row between maphead"><h3>${I('calendar')} ${5+day} Jan</h3><b>${mapClock(start)} – ${mapClock(finish)}</b></div>${mapLayers()}<div class=surface><div class=canvas></div><div class=pinlayer style="inset:0" hidden></div><div class=focuscard role=region aria-label="Selected stop" aria-live=polite hidden></div></div><div class="row between mapstats"><span class=row>${I('car')} ${dur(mins)||'0m'} driving · ${fmtKm(dist)} km</span><button class="all active" data-stop="-1" onclick="focusDayStop(-1)">Full route</button></div>${roadStatus(a)==='TomTom'?'':'<small class="routeStatus">'+roadStatus(a)+'</small>'}
+${tripHelp('Map & driving notes','<div class="routeSource">Tap a route to highlight it. Tap again to cycle through overlapping drives or tap elsewhere to clear. Tap a numbered pin for stop details.</div>'+drivingNotes(day))}<div class=navlinks>${routeLinks(a)}</div><p class=mapmsg role=status>Loading TomTom…</p></section>`}
 function focusDayStop(i){
 const box=$('whole');if(!box)return
 buildDayMap(box);box.selectStop(i)
@@ -1302,7 +1309,7 @@ async function start(){
  map.on('error',e=>{if(e.sourceId&&!disposed)msg.textContent=providerFailures.Tiles||'TomTom map tiles unavailable. Check the key and connection.'})
  surface.swapLayer=canvas.swapLayer
  fit();if(selected>=0)box.selectStop(selected)
- msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'TomTom · Tap a drive to highlight it or a pin for stop details.':'Some routes are unavailable. Mileage uses estimates for missing legs.'
+ msg.textContent=features.length===sections.reduce((n,s)=>n+s.targets.length,0)?'':'Some routes are unavailable. Mileage uses estimates for missing legs.'
 }
 start().catch(e=>{if(!disposed){msg.textContent=e.message;settingsLink(canvas)}})
 }
