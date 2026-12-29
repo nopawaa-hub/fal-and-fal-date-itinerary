@@ -145,7 +145,7 @@ async function resolveTrip(local){
 async function openShared(){
  $('content').inert=true;$('settingsBtn').disabled=true
  $('tabs').before(Object.assign(document.createElement('div'),{id:'syncNotice',role:'alert'}))
- $('settingsBtn').before(Object.assign(document.createElement('div'),{id:'syncStrip',innerHTML:'<span id=syncMessage role=status></span>'}))
+ document.body.append(Object.assign(document.createElement('button'),{id:'syncStrip',type:'button',onclick(){this.classList.toggle('revealed')},innerHTML:'<span id=syncMessage role=status></span>'}))
  $('tabs').before(Object.assign(document.createElement('div'),{innerHTML:'<div id=resolveSync hidden><button onclick="resolveTrip(false)">Load shared</button><button onclick="resolveTrip(true)">Keep mine</button></div>'}))
  syncStatus('Opening shared itinerary…')
  try{await unlock(location.hash.slice(6))}catch{syncStatus('Incomplete link. Reopen the full shared link.');return}
@@ -373,15 +373,30 @@ function editCosts(i,j=-1){
   if(entry.scope!=='trip')day=entry.scope
  }
  items.splice(item?j:items.length,item?1:0,entry)
+ if(s)openBudgets.add(s)
  commit()
  })
  const trigger=$('pickBudgetCategory'),fields=modal.querySelector('form').elements
  trigger.onclick=()=>chooseBudgetCategory(choices,fields.kind,fields.custom,trigger)
  if(item)$('deleteItem').onclick=()=>{items.splice(j,1);commit();dismissEditor();save()}
 }
+const openBudgets=new WeakSet()
+function toggleBudget(button,i){
+ const stop=state.days[day][i],panel=$(button.getAttribute('aria-controls'))
+ const open=button.getAttribute('aria-expanded')!=='true'
+ if(open)openBudgets.add(stop)
+ else openBudgets.delete(stop)
+ button.setAttribute('aria-expanded',String(open))
+ panel.inert=!open
+}
 function costList(s,i){
- return `<div class=expenseGroup><button class=costStop onclick="editCosts(${i})" aria-label="Add expense at ${esc(s.n)}"><i class="badge ${s.k}">${I(s.k)}</i><span>${esc(s.n)}<small>${esc(places[s.p][0])}</small></span><b>${subtotal(s)?rm(subtotal(s)):I('plus')}</b></button>
- ${itemsOf(s).map((x,j)=>expenseRow(x,i,j)).join('')}</div>`
+ const items=itemsOf(s),open=openBudgets.has(s),id='expenses-'+day+'-'+i
+ return `<div class=expenseGroup>
+ <div class=budgetHeader>
+ <button type=button class=costStop onclick="toggleBudget(this,${i})" aria-controls="${id}" aria-expanded="${open}"><i class="badge ${s.k}">${I(s.k)}</i><span>${esc(s.n)}<small>${esc(places[s.p][0])}</small></span><b>${rm(subtotal(s))}</b>${chevron}</button>
+ <button type=button class=stopPlus onclick="editCosts(${i})" aria-label="Add expense at ${esc(s.n)}">${I('plus')}</button>
+ </div>
+ <div class=stopExpenses id="${id}" ${open?'':'inert'}><div>${items.length?items.map((x,j)=>expenseRow(x,i,j)).join(''):'<p class=note>No expenses yet. Tap + to add one.</p>'}</div></div></div>`
 }
 function editLimit(){
  show('Trip budget',moneyField('Total, including fuel (RM)','limit',amount(state.limit),false,tripHelp('Removing a limit','Leave the amount blank and save.')),v=>state.limit=cents(v.limit))
@@ -409,6 +424,13 @@ function fuelByDate(actual){
   return {km:fmtKm(km),price,estimated:estimated[j]}
  })
 }
+function driveFigures(k,minutes=null){
+ return `<div class="driveFigures">
+ <span>Distance<b>${fmtKm(k)} km</b></span>
+ <span class=fuelChip>Fuel<b>${lit(k)} L</b></span>
+ <span class=priceChip>Est. cost<b>${rm(petrol(k))}</b></span>
+ ${minutes===null?'':'<span class=timeChip>Drive time<b>'+(dur(minutes)||'0m')+'</b></span>'}</div>`
+}
 function fuelPanel(dateFuel,total){
  const {km,price,estimated}=dateFuel
  return `<section class="panel mileagePanel dateFuel"><h3 class=row>${I('fuel')} Estimated fuel · ${day+5} Jan${tripHelp('Fuel calculation',`<p>${km} km at ${state.eff} km/L<br>${rate()===199?'BUDI95':'Custom price'} · ${rm(rate())}/L</p>
@@ -428,7 +450,7 @@ function budgetPage(k,dateFuel){
  <strong>${rm(selected)}</strong> · including fuel<small>Trip total · 5–8 Jan · ${rm(total)}</small>
  ${limit?`<div class=bar><div style="width:${Math.min(100,100*total/limit)}%;background:${left<0?'#b63661':'#537840'}"></div></div><p class="${left<0?'danger':'note'}">${rm(Math.abs(left))} ${left<0?'over':'left'} · ${rm(limit)} limit</p>`:''}
  </section>
- <section class="panel ledger"><div class="row between"><h3>Expenses${tripHelp('Daily expenses','Tap a stop to add a cost, or tap an expense to edit it. Whole-trip costs count once in the trip total.')}</h3><button class=solid onclick="editCosts(-1)">${I('plus')} Add expense</button></div>
+ <section class="panel ledger"><div class="row between"><h3>Expenses${tripHelp('Daily expenses','Tap a stop to show or hide its expenses. Tap + to add a cost or tap an expense to edit it. Whole-trip costs count once in the trip total.')}</h3><button class=solid onclick="editCosts(-1)">${I('plus')} Add expense</button></div>
  ${today.map(costList).join('')}
  ${daily.items.map(x=>expenseRow(x,-1,extra.indexOf(x))).join('')}
  ${extra.some(x=>x.scope==='trip')?'<h4>Whole trip · counted once</h4>'+extra.filter(x=>x.scope==='trip').map(x=>expenseRow(x,-1,extra.indexOf(x))).join(''):''}</section>
@@ -457,18 +479,18 @@ let warning=(plans.flat().some(s=>!s.routed&&s.p!==s.from&&(!hasCoords(s.p)||!ha
 const dateFuel=fuelByDate(actual)[day]
 if(page===1){$('content').innerHTML=warning+budgetPage(+forecast,dateFuel);return}
 let add='<button class="full addLast" onclick="edit(-1)">'+I('plus')+' Add stop</button>'
-const currentDay=bar(dayName(r),actual[r],dailyCap)+'<small>'+(state.actual[r]===''?'':'Logged · ')+fmtKm(Math.abs(dailyCap-actual[r]))+' km '+(bad?'over limit':'left')+' · '+lit(actual[r])+' L · '+rm(petrol(actual[r]))+'</small>'
-const wholeTrip=`<section class="panel mileagePanel tripMileage">${title('Whole trip',tripHelp('Trip mileage','5–8 January. Each rental day has a separate 200 km limit. Logged distances replace estimates.'))}${bar('5–8 Jan',forecast,600)}<small>${fmtKm(Math.abs(600-forecast))} km ${forecast>600?'over limit':'left'} · ${lit(forecast)} L · ${rm(petrol(forecast))}</small></section>`
+const currentDay=bar(dayName(r),actual[r],dailyCap)+'<small>'+(state.actual[r]===''?'':'Logged · ')+fmtKm(Math.abs(dailyCap-actual[r]))+' km '+(bad?'over limit':'left')+'</small>'+driveFigures(actual[r])
+const wholeTrip=`<section class="panel mileagePanel tripMileage">${title('Whole trip',tripHelp('Trip mileage','5–8 January. Each rental day has a separate 200 km limit. Logged distances replace estimates.'))}${bar('5–8 Jan',forecast,600)}<small>${fmtKm(Math.abs(600-forecast))} km ${forecast>600?'over limit':'left'}</small>${driveFigures(forecast)}</section>`
 let side=`<section class="panel mileagePanel"><div class="row between"><h3 class=row>${I('meter')} Mileage</h3><span class="${bad?'danger':'tag'}">${bad?'Over limit':I('check')+' Within limit'}</span></div>${currentDay}${mileageFold(`<p class=note>No carryover</p><b>Trip total · ${forecast} / 600 km</b>${mileageSource(plans)}<div class=pair><div><small class=row>${I('clock')} Drive time</small><b>${dur(drive)||'0m'}</b></div><div><small class=row>${I('fuel')} Est. fuel</small><b>${lit(dist)} L · ${rm(petrol(dist))}</b></div></div><p class=note>${5+day} Jan itinerary · ${dist} km. Each drive counts on the rental day it starts.</p><button class="outline full" onclick="page=2;render();window.scrollTo(0,0)">Track mileage</button>`,'sideMileage',actual)}</section>`
 let groups=[...new Set(a.map(s=>places[s.p][1]))]
 let area=`<section class=panel><h3 class=row>${I('pin')} Stops by area</h3>${groups.map(g=>`<div class=chunk><strong>${esc(g)}</strong><p>${a.filter(s=>places[s.p][1]===g).map(s=>esc(s.n)).join(' · ')}</p></div>`).join('')}</section>`
 let list=a.map(s=>tripCard(s,false)).join('')
 
 let breakdown=plans.map((items,index)=>`<div class="row between routeDay"><span>${5+index} Jan<small style="display:block">${roadStatus(items)}</small></span><b>${fmtKm(items.reduce((sum,s)=>sum+s.kms,0))} km</b></div>`).join('')
-let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>${state.actual[i]===''?'':'Logged · '}</small><p>${actual[i]} km · ${lit(actual[i])} L · ${rm(petrol(actual[i]))}</p>${state.odometer?.[i]?`<small>Before ${esc(state.odometer[i].before)} km · After ${state.odometer[i].after!==''?esc(state.odometer[i].after)+' km':'pending'}</small>`:''}<button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.routed?'TomTom':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
+let mileage=km.map((k,i)=>`<div class=chunk><h3>Day ${i+1} · ${5+i}–${6+i} Jan</h3><small>${state.actual[i]===''?'':'Logged'}</small>${driveFigures(actual[i])}${state.odometer?.[i]?`<small>Before ${esc(state.odometer[i].before)} km · After ${state.odometer[i].after!==''?esc(state.odometer[i].after)+' km':'pending'}</small>`:''}<button class="outline full" style="margin-top:12px" onclick="logKm(${i})">${I('edit')} Log actual km</button><details><summary>Driving legs ${chevron}</summary>${plans.flat().filter(s=>s.win===i&&s.kms).map(s=>`<p>${esc(places[s.from][0])} to ${esc(places[s.p][0])} · ${s.kms} km · ${s.routed?'TomTom':'Estimate'}</p>${mapBox(s.p,s.i,false,s.j)}`).join('')}</details></div>`).join('')
 const mapSignature=JSON.stringify([day,state.eff,mapTheme(),satellite,!!mapKey(keyName),loadingRoads,a.map(s=>[s.p,s.n,s.i,s.t,s.depart,s.arrival,s.end,s.m,s.kms,s.routed,s.manualTime,s.returnTarget,s.returnMode]),daySections(a).map(sec=>[routeBody(sec),roadResults.has(routeBody(sec)),roadErrors.get(routeBody(sec))])])
 const retain=oldMap&&page!==2&&oldMap.dataset.signature===mapSignature
-$('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class="panel ${page===2?'mileagePanel':''}">${page===0?title(days[day]+', '+(5+day)+' Jan',tripHelp('Daily driving summary',`Distance · ${dist} km<br>Driving time · ${dur(drive)||'0m'}<br>Estimated fuel · ${lit(dist)} L`))+`<div class="row dayFigures">${I('car')} ${dist} km · ${dur(drive)||'0m'} · ${lit(dist)} L</div>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+(a.length>2?'<button class="outline full" onclick="optimize()">Optimize route</button>':'')+add:title('Daily mileage')+currentDay+mileageFold('<h3>All rental days'+tripHelp('Rental day rules','Each day has a 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start. Walking is excluded.')+'</h3>'+dailySummary(actual)+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans),'dailyMileage',actual)}</section>${page!==2?dayOverview(a,dist):wholeTrip+fuelPanel(dateFuel,+forecast)}<aside>${page===2?`<button class="outline full" onclick="settings()">Adjust fuel economy</button>`:side+area}${page===2||!a.length?`<h3>Driving notes${tripHelp('Driving notes',drivingNotes(day))}</h3>`:''}</aside></div>`
+$('content').innerHTML=warning+`<div class="grid view${page} ${a.length?'hasmap':''}"><section class="panel ${page===2?'mileagePanel':''}">${page===0?title(days[day]+', '+(5+day)+' Jan',tripHelp('Daily driving summary',`Distance · ${dist} km<br>Driving time · ${dur(drive)||'0m'}<br>Estimated fuel · ${lit(dist)} L`))+`<div class=dayFigures>${driveFigures(dist,drive)}</div>`+(list||'<p class=note>No stops yet. Add a destination to start planning.</p>')+(a.length>2?'<button class="outline full" onclick="optimize()">Optimize route</button>':'')+add:title('Daily mileage')+currentDay+mileageFold('<h3>All rental days'+tripHelp('Rental day rules','Each day has a 200 km limit from noon to noon. Unused kilometres expire. Drives count on the day they start. Walking is excluded.')+'</h3>'+dailySummary(actual)+mileage+'<h3>By itinerary date</h3>'+breakdown+mileageSource(plans),'dailyMileage',actual)}</section>${page!==2?dayOverview(a,dist):wholeTrip+fuelPanel(dateFuel,+forecast)}<aside>${page===2?`<button class="outline full" onclick="settings()">Adjust fuel economy</button>`:side+area}${page===2||!a.length?`<h3>Driving notes${tripHelp('Driving notes',drivingNotes(day))}</h3>`:''}</aside></div>`
 if(!reduceMotion())document.querySelectorAll('#content .bar>div').forEach((el,i)=>{
  const prev=widths[i],target=parseFloat(el.style.width)
  if(prev&&Math.abs(prev.percent-target)>.05)el.animate([{width:prev.percent+'%',backgroundColor:prev.color},{width:el.style.width,backgroundColor:getComputedStyle(el).backgroundColor}],{duration:1250,easing:'cubic-bezier(.23,.72,.25,1)'})
@@ -505,7 +527,7 @@ function lightSettings(form){
  }
  const fuel=form.elements.eff.closest('label')
  help(fuel,[fuel.nextElementSibling,fuel.nextElementSibling.nextElementSibling],'fuel and rental times')
- for(const details of form.querySelectorAll('details')){
+ for(const details of form.querySelectorAll('details:not(.themePicker)')){
   const intro=details.querySelector('p'),links=intro.nextElementSibling,counter=details.lastElementChild
   help(details.querySelector('label'),[intro,links,counter],details.hasAttribute('data-geo-settings')?'Geoapify':'TomTom')
  }

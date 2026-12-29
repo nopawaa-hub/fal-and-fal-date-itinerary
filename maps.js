@@ -128,7 +128,35 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(mapKey(keyName)||mapKey(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['night','Midnight'],['soft','Fal & Fal pastels'],['matchaBrown','Matcha Brown'],['matchaStrawberry','Matcha Strawberry'],['strawberryChocolate','Strawberry Chocolate'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function colourPicker(){
+ const themes=[
+  ['night','Midnight',['#24304b','#496780','#98b2ce']],
+  ['soft','Fal & Fal pastels',['#a0bf92','#f1d6df','#b7deea']],
+  ['matchaBrown','Matcha Brown'],['matchaStrawberry','Matcha Strawberry'],
+  ['strawberryChocolate','Strawberry Chocolate'],
+  ['classic','Original',['#a9cf91','#86c6ef','#ffce76']],
+  ['mono','Greyscale',['#505050','#999','#e0e0e0']]
+ ]
+ const current=themes.find(t=>t[0]===mapTheme())||themes[0]
+ const preview=([id,name,tones])=>{
+  const p=mapPalettes[id]
+  const colours=tones||[p.trees,p.major,p.blocks]
+  return `<span class=swatches aria-hidden=true>${colours.map(c=>'<i style="background:'+c+'"></i>').join('')}</span><span>${esc(name)}</span>`
+ }
+ return `<div class=themeLabel>Street map colours</div><details class=themePicker>
+ <summary><span class=themePreview>${preview(current)}</span>${chevron}</summary>
+ <input type=hidden name=streetStyle value="${current[0]}">
+ ${themes.map(t=>`<button type=button aria-pressed="${t===current}" value="${t[0]}" onclick="pickTheme(this)"><span class=themePreview>${preview(t)}</span>${I('check')}</button>`).join('')}</details>`
+}
+function pickTheme(button){
+ const picker=button.closest('details'),summary=picker.querySelector('summary')
+ picker.querySelector('input').value=button.value
+ for(const b of picker.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button))
+ summary.firstElementChild.replaceWith(button.firstElementChild.cloneNode(true))
+ picker.open=false
+ summary.focus({preventScroll:true})
+}
+function keySettings(){return `${colourPicker()}<details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 const keyFields=[[keyName,'mapsKey','clearKey'],[geoKey,'geoKey','clearGeoKey']]
 function writeKey(key,value){
  if(value)localStorage.setItem(key,value)
