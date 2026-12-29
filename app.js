@@ -424,9 +424,10 @@ function fuelByDate(actual){
   return {km:fmtKm(km),price,estimated:estimated[j]}
  })
 }
-function driveFigures(k,minutes=null){
+function driveFigures(k,minutes=null,limit=dailyCap){
  return `<div class="driveFigures">
  <span>Distance<b>${fmtKm(k)} km</b></span>
+ ${minutes===null?`<span class="leftChip${k>limit?' exceeded':''}">${k>limit?'Over limit':'Distance left'}<b>${fmtKm(Math.abs(limit-k))} km</b></span>`:''}
  <span class=fuelChip>Fuel<b>${lit(k)} L</b></span>
  <span class=priceChip>Est. cost<b>${rm(petrol(k))}</b></span>
  ${minutes===null?'':'<span class=timeChip>Drive time<b>'+(dur(minutes)||'0m')+'</b></span>'}</div>`
@@ -479,8 +480,8 @@ let warning=(plans.flat().some(s=>!s.routed&&s.p!==s.from&&(!hasCoords(s.p)||!ha
 const dateFuel=fuelByDate(actual)[day]
 if(page===1){$('content').innerHTML=warning+budgetPage(+forecast,dateFuel);return}
 let add='<button class="full addLast" onclick="edit(-1)">'+I('plus')+' Add stop</button>'
-const currentDay=bar(dayName(r),actual[r],dailyCap)+'<small>'+(state.actual[r]===''?'':'Logged · ')+fmtKm(Math.abs(dailyCap-actual[r]))+' km '+(bad?'over limit':'left')+'</small>'+driveFigures(actual[r])
-const wholeTrip=`<section class="panel mileagePanel tripMileage">${title('Whole trip',tripHelp('Trip mileage','5–8 January. Each rental day has a separate 200 km limit. Logged distances replace estimates.'))}${bar('5–8 Jan',forecast,600)}<small>${fmtKm(Math.abs(600-forecast))} km ${forecast>600?'over limit':'left'}</small>${driveFigures(forecast)}</section>`
+const currentDay=bar(dayName(r),actual[r],dailyCap)+(state.actual[r]===''?'':'<small>Logged</small>')+driveFigures(actual[r])
+const wholeTrip=`<section class="panel mileagePanel tripMileage">${title('Whole trip',tripHelp('Trip mileage','5–8 January. Each rental day has a separate 200 km limit. Logged distances replace estimates.'))}${bar('5–8 Jan',forecast,600)}${driveFigures(forecast,null,600)}</section>`
 let side=`<section class="panel mileagePanel"><div class="row between"><h3 class=row>${I('meter')} Mileage</h3><span class="${bad?'danger':'tag'}">${bad?'Over limit':I('check')+' Within limit'}</span></div>${currentDay}${mileageFold(`<p class=note>No carryover</p><b>Trip total · ${forecast} / 600 km</b>${mileageSource(plans)}<div class=pair><div><small class=row>${I('clock')} Drive time</small><b>${dur(drive)||'0m'}</b></div><div><small class=row>${I('fuel')} Est. fuel</small><b>${lit(dist)} L · ${rm(petrol(dist))}</b></div></div><p class=note>${5+day} Jan itinerary · ${dist} km. Each drive counts on the rental day it starts.</p><button class="outline full" onclick="page=2;render();window.scrollTo(0,0)">Track mileage</button>`,'sideMileage',actual)}</section>`
 let groups=[...new Set(a.map(s=>places[s.p][1]))]
 let area=`<section class=panel><h3 class=row>${I('pin')} Stops by area</h3>${groups.map(g=>`<div class=chunk><strong>${esc(g)}</strong><p>${a.filter(s=>places[s.p][1]===g).map(s=>esc(s.n)).join(' · ')}</p></div>`).join('')}</section>`

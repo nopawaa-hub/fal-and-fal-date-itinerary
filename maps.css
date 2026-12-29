@@ -661,3 +661,9 @@ body .ledger .expenseGroup .budgetHeader button.costStop[aria-expanded=true]{
 .ledger .stopPlus svg{width:17px;height:17px}
 body .ledger .expenseGroup .budgetHeader button.stopPlus:is(:active,.justClicked){color:#593927!important;background:transparent!important}
 .ledger>.expenseGroup+:is(.expenseRow,h4){border-top:1px solid #cbb19d;margin-top:14px;padding-top:10px}
+.driveFigures .leftChip{background:#eee8fb;color:#594184}
+.driveFigures .leftChip.exceeded{background:#ffe0dd;color:#952922}
+.mileagePanel{container-type:inline-size}
+.mileagePanel .driveFigures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+@container (max-width:445px){.mileagePanel .driveFigures{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mileagePanel .driveFigures>span{white-space:normal;overflow-wrap:anywhere}
