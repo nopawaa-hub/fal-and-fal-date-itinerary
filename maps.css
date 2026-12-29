@@ -617,12 +617,10 @@ body .tripHelpBody a{text-decoration:underline}
 .stopExpenses .note{margin:0 0 12px 12px}
 @media(prefers-reduced-motion:reduce){.stopExpenses,.budgetHeader .foldIcon{transition:none}}
 body.still .stopExpenses,body.still .budgetHeader .foldIcon{transition:none}
-#syncStrip{position:fixed;left:env(safe-area-inset-left,0px);bottom:calc(18% + env(safe-area-inset-bottom,0px));z-index:12;display:block;min-height:36px;margin:0;padding:0 10px;border-radius:0 20px 20px 0;box-shadow:0 2px 9px #51352920;font-size:12px;white-space:nowrap}
-#syncMessage{max-width:105px;transition:max-width .22s ease;overflow:hidden;padding:6px;margin:-6px}
+#syncStrip{position:fixed;left:calc(14px + env(safe-area-inset-left,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:12;display:flex;align-items:center;min-height:36px;margin:0;padding:7px 15px;border-radius:999px;box-shadow:0 2px 10px #51352924;font-size:12px;white-space:nowrap;pointer-events:none}
 #syncMessage:before{flex:none}
-@media(max-width:1150px){
- #syncStrip[data-status=ok]:not(.revealed) #syncMessage{max-width:19px}
-}
+body:has(#syncStrip) #undoBar:not([hidden]){bottom:calc(60px + env(safe-area-inset-bottom,0px))}
+body:has(#syncStrip) footer{padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}
 body.still #syncStrip #syncMessage:before{animation:none}
 .themeLabel{font-size:14px;margin:15px 0 6px}
 .lightSettings .themePicker{border:1px solid var(--line);border-radius:15px;padding:3px;margin:0 0 12px;background:#fffdf9}
@@ -644,3 +642,22 @@ body.still #syncStrip #syncMessage:before{animation:none}
 .driveFigures .priceChip{background:#fce6ed;color:#8a3656}
 .driveFigures .timeChip{background:#f6ecde;color:#69492d}
 @media(max-width:480px){.dayFigures .driveFigures>span{flex-basis:42%}}
+.ledger .expenseGroup{margin:5px 0;border:0;border-radius:20px;transition:background-color .22s ease}
+.ledger .expenseGroup:has(.costStop[aria-expanded=true]){background:#f7ede5}
+.ledger .budgetHeader .costStop{padding-inline:9px;border-radius:18px}
+.ledger .budgetHeader .stopPlus{right:33px;border-radius:50%}
+body .ledger .expenseGroup .budgetHeader button.costStop[aria-expanded=true]{
+ background:#ead4c2!important;color:#513526!important;border-color:transparent!important
+}
+.ledger .costStop[aria-expanded=true] b{background:#fff8f1;color:#62432f}
+.ledger .budgetHeader:has([aria-expanded=true]) :is(.stopPlus,.foldIcon){color:#66432f}
+.ledger .expenseGroup .expenseRow{margin:0 7px;padding-left:2px;border-color:#e9d7c9}
+.ledger .expenseGroup .expenseRow:last-child{border-bottom:0}
+.ledger .expenseGroup .expense{border-radius:14px;text-align:left}
+.ledger .stopExpenses .note{margin:10px 14px 14px}
+.ledger .budgetHeader .stopPlus{width:40px;height:40px;min-height:40px;isolation:isolate}
+.ledger .stopPlus:before{content:"";position:absolute;inset:5px;z-index:-1;border:1px solid #a6bd92;background:#f1f7e9;border-radius:50%}
+.ledger .budgetHeader:has([aria-expanded=true]) .stopPlus:before{background:#fff8f1;border-color:#be967a}
+.ledger .stopPlus svg{width:17px;height:17px}
+body .ledger .expenseGroup .budgetHeader button.stopPlus:is(:active,.justClicked){color:#593927!important;background:transparent!important}
+.ledger>.expenseGroup+:is(.expenseRow,h4){border-top:1px solid #cbb19d;margin-top:14px;padding-top:10px}

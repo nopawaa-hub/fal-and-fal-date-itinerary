@@ -145,7 +145,7 @@ async function resolveTrip(local){
 async function openShared(){
  $('content').inert=true;$('settingsBtn').disabled=true
  $('tabs').before(Object.assign(document.createElement('div'),{id:'syncNotice',role:'alert'}))
- document.body.append(Object.assign(document.createElement('button'),{id:'syncStrip',type:'button',onclick(){this.classList.toggle('revealed')},innerHTML:'<span id=syncMessage role=status></span>'}))
+ document.body.append(Object.assign(document.createElement('div'),{id:'syncStrip',innerHTML:'<span id=syncMessage role=status></span>'}))
  $('tabs').before(Object.assign(document.createElement('div'),{innerHTML:'<div id=resolveSync hidden><button onclick="resolveTrip(false)">Load shared</button><button onclick="resolveTrip(true)">Keep mine</button></div>'}))
  syncStatus('Opening shared itinerary…')
  try{await unlock(location.hash.slice(6))}catch{syncStatus('Incomplete link. Reopen the full shared link.');return}
