@@ -429,7 +429,7 @@ function driveFigures(k,minutes=null,limit=dailyCap){
  <span>Distance<b>${fmtKm(k)} km</b></span>
  ${minutes===null?`<span class="leftChip${k>limit?' exceeded':''}">${k>limit?'Over limit':'Distance left'}<b>${fmtKm(Math.abs(limit-k))} km</b></span>`:''}
  <span class=fuelChip>Fuel<b>${lit(k)} L</b></span>
- <span class=priceChip>Est. cost<b>${rm(petrol(k))}</b></span>
+ <span class=priceChip>Est. fuel cost<b>${rm(petrol(k))}</b></span>
  ${minutes===null?'':'<span class=timeChip>Drive time<b>'+(dur(minutes)||'0m')+'</b></span>'}</div>`
 }
 function fuelPanel(dateFuel,total){
