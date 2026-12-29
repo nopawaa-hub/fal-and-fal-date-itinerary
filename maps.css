@@ -667,3 +667,31 @@ body .ledger .expenseGroup .budgetHeader button.stopPlus:is(:active,.justClicked
 .mileagePanel .driveFigures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 @container (max-width:445px){.mileagePanel .driveFigures{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .mileagePanel .driveFigures>span{white-space:normal;overflow-wrap:anywhere}
+
+header{border-radius:0 0 20px 20px}
+header #tabs,header #tabs.dateIdle{
+ position:relative;top:auto;z-index:auto;width:min(1500px,94%);margin:auto;
+ background:none;border:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+ opacity:1;padding:9px 0 6px
+}
+#join{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:var(--cocoa)}
+header #nav button,header #tabs button{position:relative;z-index:1}
+header #tabs button.on,header #nav button.on{box-shadow:none;transform:none!important;transition:none!important}
+header #tabs button.on b{color:white!important}
+@media(max-width:650px){header #tabs{padding-top:18px}}
+header{--selection:var(--cocoa)}
+header:has(#nav button:nth-child(2).on){--selection:#527641}
+header:has(#nav button:nth-child(3).on){--selection:#c43366}
+#join{fill:var(--selection);transition:fill .28s}
+body header #tabs button.on,body header #nav button.on{
+ background:var(--selection)!important;border-color:var(--selection)!important;
+ transition:background-color .28s,border-color .28s!important
+}
+body header.joined :is(#tabs,#nav) button.on{
+ background:transparent!important;border-color:transparent!important;transition:none!important
+}
+@media(prefers-reduced-motion:reduce){#join{transition:none}}
+#join path{stroke:var(--selection);stroke-width:9px;stroke-linejoin:round;transition:stroke .28s}
+body header.joined :is(#tabs,#nav) button.on:is(:hover,:active,.justClicked),
+body header.joined :is(#tabs,#nav) button.on *{color:white!important}
+@media(prefers-reduced-motion:reduce){#join path{transition:none}}

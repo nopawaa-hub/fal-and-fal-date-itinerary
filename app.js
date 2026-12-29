@@ -144,9 +144,9 @@ async function resolveTrip(local){
 }
 async function openShared(){
  $('content').inert=true;$('settingsBtn').disabled=true
- $('tabs').before(Object.assign(document.createElement('div'),{id:'syncNotice',role:'alert'}))
+ document.querySelector('.falBanner').before(Object.assign(document.createElement('div'),{id:'syncNotice',role:'alert'}))
  document.body.append(Object.assign(document.createElement('div'),{id:'syncStrip',innerHTML:'<span id=syncMessage role=status></span>'}))
- $('tabs').before(Object.assign(document.createElement('div'),{innerHTML:'<div id=resolveSync hidden><button onclick="resolveTrip(false)">Load shared</button><button onclick="resolveTrip(true)">Keep mine</button></div>'}))
+ document.querySelector('.falBanner').before(Object.assign(document.createElement('div'),{innerHTML:'<div id=resolveSync hidden><button onclick="resolveTrip(false)">Load shared</button><button onclick="resolveTrip(true)">Keep mine</button></div>'}))
  syncStatus('Opening shared itinerary…')
  try{await unlock(location.hash.slice(6))}catch{syncStatus('Incomplete link. Reopen the full shared link.');return}
  await syncTrip()
@@ -472,7 +472,6 @@ if(!reduceMotion())['nav','tabs'].forEach((id,i)=>{
  if(!prev)return
  const dx=prev.offsetLeft-next.offsetLeft
  const timing={duration:340,easing:'cubic-bezier(.2,.85,.25,1)'}
- next.animate([{transform:'scale(.92)',opacity:.55},{transform:'scale(1.035)',offset:.66},{transform:'scale(1)',opacity:1}],timing)
  $('content').animate([{opacity:.55,transform:'translateX('+(dx<0?8:-8)+'px)'},{opacity:1,transform:'none'}],timing)
 })
 let a=plans[day],r=Math.min(day,2),dist=fmtKm(a.reduce((v,s)=>v+s.kms,0)),drive=driveMinutes(a),actual=km.map((k,i)=>state.actual[i]===''?k:+state.actual[i]),forecast=fmtKm(actual.reduce((a,b)=>a+b,0)),bad=actual[r]>dailyCap
