@@ -128,7 +128,7 @@ function takeGeoRequest(){
  localStorage.setItem(geoUsageKey,JSON.stringify({day:geoDay(),count:geoCount()+1}))
 }
 function searchConfigured(){return !!(mapKey(keyName)||mapKey(geoKey))}
-function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['night','Midnight'],['soft','Fal & Fal pastels'],['matchaBrown','Matcha Brown'],['matchaStrawberry','Matcha Strawberry'],['strawberryChocolate','Strawberry Chocolate'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><p><a href="https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key" target="_blank" rel="noopener">Get a TomTom API key</a> · <a href="https://docs.tomtom.com/pricing" target="_blank" rel="noopener">Free plan limits</a></p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
+function keySettings(){return `<label>Street map colours<select name=streetStyle>${[['night','Midnight'],['soft','Fal & Fal pastels'],['matchaBrown','Matcha Brown'],['matchaStrawberry','Matcha Strawberry'],['strawberryChocolate','Strawberry Chocolate'],['classic','Original'],['mono','Greyscale']].map(([id,label])=>`<option value="${id}" ${mapTheme()===id?'selected':''}>${label}</option>`).join('')}</select></label><details><summary>TomTom Maps · ${mapKey(keyName)?'Key saved':'Set up'} ${chevron}</summary><p>TomTom supplies maps, satellite, road routes and destination search. MapLibre renders the map.</p><label>TomTom key<input type=password name=mapsKey autocomplete=off placeholder="${mapKey(keyName)?'••••••••  Saved on this browser':'Paste your TomTom API key'}"></label><p role=status data-status="mapsKey">${mapKey(keyName)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(keyName)?'<label><input type=checkbox name=clearKey style="width:auto"> Remove saved key</label>':''}<p>Browser request counters this month: ${Object.keys(limits).map(api=>api+' '+count(api)+'/'+limits[api]).join(' · ')}.</p></details><details data-geo-settings><summary>Geoapify Search · ${mapKey(geoKey)?'Key saved':'Set up'} ${chevron}</summary><p>Search both providers for more places. Geoapify can find places even if TomTom search fails. It uses a separate free account and key.</p><p><a href="https://myprojects.geoapify.com/" target="_blank" rel="noopener">Get a free Geoapify API key</a></p><label>Geoapify key<input type=password name=geoKey autocomplete=off placeholder="${mapKey(geoKey)?'••••••••  Saved on this browser':'Paste your Geoapify API key'}"></label><p role=status data-status="geoKey">${mapKey(geoKey)?'Leave blank to keep your key. Save changes to replace it.':'New keys save automatically when pasted.'}</p>${mapKey(geoKey)?'<label><input type=checkbox name=clearGeoKey style="width:auto"> Remove saved key</label>':''}<p>Browser searches today: ${geoCount()}/${geoLimit} (local safeguard, not official account usage).</p></details><label><input type=checkbox name=manual style="width:auto" ${manualSearch()?'checked':''}> Search only on tap</label><p>Restrict keys to the site's domain if supported. Keys stay in this browser on this site. GitHub Pages and the private site need separate setup.</p><code style="overflow-wrap:anywhere">${esc(location.origin)}</code>${Object.values(providerFailures).map(e=>'<p class=note>'+esc(e)+'</p>').join('')}`}
 const keyFields=[[keyName,'mapsKey','clearKey'],[geoKey,'geoKey','clearGeoKey']]
 function writeKey(key,value){
  if(value)localStorage.setItem(key,value)
@@ -653,6 +653,12 @@ function driveHighlight(runs,id,r){
  vertices.set(rim);vertices.set(wall,rim.length)
  return {vertices,base:rim.length/8,side:wall.length/8}
 }
+function legSummary(meters,seconds,target,ends){
+ const k=meters/1000
+ const [from,to]=ends.map(p=>esc(places[p][0]))
+ return `<div><b aria-label="Stop ${target+1}">${target+1}</b><strong><span title="${from}">${from}</span><span title="${to}">→ ${to}</span></strong><button type=button aria-label="Close route summary">×</button></div>
+ <small><span>${fmtKm(k)} km</span><span>${dur(Math.ceil(seconds/60))||'0m'}</span><span>≈${(k/state.eff).toFixed(2)} L</span></small>`
+}
 function installDriveLayer(map,features,pins,refreshLabels){
  const driving=features.filter(f=>f.properties.mode==='DRIVE')
  if(!driving.length&&!pins.length)return false
@@ -672,7 +678,37 @@ function installDriveLayer(map,features,pins,refreshLabels){
  const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
  const beamBuffer=gl.createBuffer()
  let chosen=-1,runs=[],projection,highlight
+ const info=document.createElement('div')
+ info.className='legWindow';info.hidden=true;info.setAttribute('role','status')
+ host.parentElement.append(info)
+ function positionSummary(x=info.offsetLeft,y=info.offsetTop){
+  const surface=info.parentElement
+  info.style.left=Math.max(0,Math.min(surface.clientWidth-info.offsetWidth,x))+'px'
+  info.style.top=Math.max(0,Math.min(surface.clientHeight-info.offsetHeight,y))+'px'
+ }
+ const summaryResize=new ResizeObserver(()=>{if(info.isConnected&&!info.hidden)positionSummary()})
+ summaryResize.observe(info.parentElement)
+ summaryResize.observe(info)
+ info.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||e.target.closest('button'))return
+  const x=info.offsetLeft,y=info.offsetTop
+  info.setPointerCapture(e.pointerId)
+  info.onpointermove=m=>{
+   if(m.pointerId===e.pointerId)positionSummary(x+m.clientX-e.clientX,y+m.clientY-e.clientY)
+  }
+  info.onlostpointercapture=()=>info.onpointermove=null
+ })
  function selectLeg(id){
+  info.hidden=id<0
+  if(id>=0){
+   host.parentElement.querySelector('.focuscard:not([hidden]) [aria-label="Close stop details"]')?.click()
+   const {meters,seconds,target,ends,ink}=driving[id].properties
+   info.style.setProperty('--leg',ink)
+   info.innerHTML=legSummary(meters,seconds,target,ends)
+   if(chosen<0)positionSummary(10,10)
+   else positionSummary()
+   info.querySelector('button').onclick=clear
+  }
   chosen=id;highlight=null;schedule()
  }
  function pick(e){
@@ -795,7 +831,7 @@ function installDriveLayer(map,features,pins,refreshLabels){
  map.once('remove',()=>{
   removed=true;cancelAnimationFrame(frame);observer.disconnect()
   map.off('click',pick);host.removeEventListener('keydown',escape)
-  delete host.clearDrive;gl.deleteBuffer(beamBuffer)
+  summaryResize.disconnect();info.remove();delete host.clearDrive;gl.deleteBuffer(beamBuffer)
   motion.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
   gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteBuffer(coins);canvas.remove()
@@ -808,10 +844,7 @@ function installDriveLayer(map,features,pins,refreshLabels){
    note.style.display='block'
    note.textContent=(legs.length>1?'Later drives rise at overlaps. ':'')+(range?'Estimated terrain · '+range.min+'–'+range.max+' m · ':'Terrain unavailable · Visual layers only')
    if(range){
-    const credit=document.createElement('a')
-    credit.href='https://github.com/tilezen/joerd/blob/master/docs/attribution.md'
-    credit.textContent='Mapzen terrain';credit.target='_blank';credit.rel='noopener'
-    note.append(credit)
+    note.append('Mapzen terrain')
    }
    source.after(note)
   }
@@ -1039,12 +1072,10 @@ return 'https://www.google.com/maps/dir/?'+pairs
 function routeLinks(a){
 let ids=travelList(a),links=[]
 function link(list,name,mode){return `<a class="native" href="${esc(nativeRoute(list,mode))}" target="_blank" rel="noopener">${I('pin')} ${name}</a>`}
-if(ids.length<=11)links.push(link(ids,'Open in Google Maps'))
-if(ids.length>5)for(let i=0;i<ids.length-1;i+=4)links.push(link(ids.slice(i,i+5),'Mobile route '+(i/4+1)))
-for(let sec of daySections(a))if(sec.mode==='WALK')links.push(link(sec.ids,'Walking directions','walking'))
-return links.join('')
+return link(ids,'Open in Google Maps')
+
 }
-function mapClock(t){return time(t)+(t>=1440?' +1':'')}
+function mapClock(t){return time(t)+(t>=1440?' · Next day':'')}
 function departureTime(s){return isEnd(s)?s.returnMode==='leave':s.p===3}
 function forecastTime(s){return departureTime(s)?s.depart:s.arrival}
 function plannedTime(s){
@@ -1324,7 +1355,7 @@ lines+=speechTail(pos,x,y,div.children.length===1&&div.querySelector('.active')!
 }
 leaders.innerHTML=lines
 }
-const note=()=>[a.some(s=>s.p===3)?'Genting shows departure time.':'',a.some(s=>s.arrival>=1440||s.end>=1440)?'+1 means the next day.':''].filter(Boolean).join(' ')
+const note=()=>[a.some(s=>s.p===3)?'Genting shows departure time.':''].filter(Boolean).join(' ')
 if(note())get('.mapstats').insertAdjacentHTML('afterend','<small class="timeNote">'+note()+'</small>')
 function hideCard(){
  card.hidden=true
@@ -1363,11 +1394,11 @@ async function start(){
  const bounds=points.map(p=>[p.lng,p.lat])
  for(const sec of sections){
  const result=roadResults.get(routeBody(sec))
- result?.legs.forEach(({coords:coordinates},index)=>{
+ result?.legs.forEach(({coords:coordinates,meters,seconds},index)=>{
   if(coordinates.length<2)return
   coordinates=fuseEndpoints(coordinates,sec.ids.slice(index,index+2),anchors)
   bounds.push(...coordinates)
-  features.push({type:'Feature',properties:{mode:sec.mode,ends:sec.ids.slice(index,index+2),ink:pinColor(sec.targets[index])},geometry:{type:'LineString',coordinates}})
+  features.push({type:'Feature',properties:{meters,seconds,target:sec.targets[index],mode:sec.mode,ends:sec.ids.slice(index,index+2),ink:pinColor(sec.targets[index])},geometry:{type:'LineString',coordinates}})
  })
  }
  const boxBounds=bounds.reduce((b,p)=>[[Math.min(b[0][0],p[0]),Math.min(b[0][1],p[1])],[Math.max(b[1][0],p[0]),Math.max(b[1][1],p[1])]],[[Infinity,Infinity],[-Infinity,-Infinity]])

@@ -501,9 +501,6 @@ body .expenseRow .expenseDelete{flex:0 0 44px;width:44px;height:44px;color:#a32e
 body .expenseRow .expenseDelete:hover{background:#fbe1eb}
 body #modal .solid.confirmExpenseDelete{background:#a32e50;color:white}
 
-/* Hide duplicate status and credits above the dedication on every trip. */
-main > #content + div { display: none !important; }
-
 /* Keep the dates below the responsive navigation. */
 header {position:sticky;top:0;z-index:22}
 #tabs {
@@ -550,3 +547,68 @@ body .tripPop .popTop b{font-size:15px;font-weight:700;color:#503526}
 body .tripPop button.popClose{font:400 23px/1 sans-serif}
 body .tripHelpBody :is(p,small,.routeSource){display:block;margin:4px 0;font:inherit;color:inherit}
 body .tripHelpBody a{text-decoration:underline}
+
+/* Shared-trip status */
+.head:has(#syncStrip){gap:clamp(6px,1vw,18px)}
+.head #syncStrip{margin:0 auto;padding:5px 10px;font-size:12px;border-radius:99px;white-space:nowrap}
+#syncMessage{display:flex;align-items:center;gap:7px}
+#syncMessage:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#syncStrip[data-status=busy]{background:#fff1ce;color:#875b1c}
+#syncStrip[data-status=alert],#syncNotice:not(:empty){background:#ffe4ea;color:#8b2b43}
+#syncNotice:not(:empty),#resolveSync:not([hidden]){display:flex;justify-content:center;gap:10px;padding:9px;border-radius:12px}
+@media(prefers-reduced-motion:no-preference){
+ #syncStrip:not([data-status=alert]) #syncMessage:before{animation:syncHalo 2s infinite}
+ @keyframes syncHalo{0%{box-shadow:0 0 0 0 #7eb15d99}75%,100%{box-shadow:0 0 0 5px #7eb15d00}}
+ .legWindow:not([hidden]){animation:appearLeg .22s ease-out}
+ @keyframes appearLeg{from{opacity:0;transform:translateY(-5px)}}
+}
+@media(max-width:950px){
+ .head:has(#syncStrip){flex-wrap:wrap;height:auto;row-gap:0;padding-top:7px}
+ .head:has(#syncStrip) nav{order:3;width:100%;justify-content:space-around}
+ .head:has(#syncStrip) #settingsBtn{margin:0}
+}
+@media(max-width:380px){
+ .head:has(#syncStrip) #settingsBtn{font-size:0;gap:0;padding:8px}
+}
+.dayFigures{font-size:14px;color:#4a713a;font-weight:600;margin:0 0 14px}
+.tomorrow{border-top:2px dotted #bda69b;margin:3px auto;padding-top:5px;text-align:center;font-size:12px;font-weight:400;color:#775c4c}
+.tomorrow button{display:block;padding:3px 1px;font-size:12px;color:#496c39;line-height:1.4}
+.view2>.tripMileage{margin-top:16px}
+.legWindow{position:absolute;top:10px;left:10px;z-index:6;width:min(232px,calc(100% - 66px));background:#fffef9f7;padding:6px 9px 8px;border-radius:15px;border:1px solid #fff;box-shadow:0 4px 16px #42281540,0 2px 0 var(--leg);cursor:grab;touch-action:none;user-select:none}
+.legWindow>div{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.2}
+.legWindow b{border-radius:50%;background:var(--leg);color:white;padding:5px;min-width:25px;text-align:center}
+.legWindow strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.legWindow button{margin-left:auto;font-size:20px;padding:3px;min-height:30px;min-width:28px}
+.legWindow small{display:block;font-size:12px;font-weight:600;margin-top:4px;color:#554538}
+.ledger>.row{margin-bottom:10px}
+.ledger .solid{font-size:14px;padding:9px}
+.ledger .costStop{background:transparent;padding:12px 0;font-size:15px}
+.ledger .costStop span,.ledger .expense>span:not(.categoryBadge){flex:1}
+.ledger .costStop b{font-size:13px}
+.ledger small{display:block;font-size:13px;font-weight:400}
+.ledger .expense .categoryBadge{display:grid;width:28px;height:28px;margin:0}
+.ledger .expenseGroup .expenseRow{padding-left:12px}
+.ledger .expenseRow .expense{font-size:14px}
+.ledger .expense>svg{display:none}
+.iconShelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(42px,1fr));gap:6px;margin:10px 0}
+.iconShelf label{position:relative;margin:4px}
+.iconShelf input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.iconShelf input:checked+span,.iconShelf input:focus-visible+span{outline:2px solid #563a27;outline-offset:2px}
+.scopeChoice{margin:12px 0;color:#55743a}
+.budgetGrid .receipt{background:linear-gradient(110deg,#fff9e8,#fff3d3);border:1px solid #eadcb6;box-shadow:0 5px 12px #74552e10;padding:20px;font-variant-numeric:tabular-nums}
+.receipt h3{text-align:center;letter-spacing:.04em;margin-bottom:16px}
+.receipt .costLine{border-top:1px dashed #c9b999;margin-top:12px;padding:10px 0 3px;font-weight:650}
+.receiptLine{margin:3px 0;font-size:14px;color:#74593d;overflow-wrap:anywhere}
+.receiptLine span,.receipt b{white-space:nowrap}
+.receipt .costLine:last-child{font-size:19px;border-top:3px double #c9b999;color:#496536}
+.receipt .costLine>span{display:flex;align-items:center;gap:7px;min-width:0;overflow-wrap:anywhere}
+.receipt .costLine .categoryBadge{display:grid;flex:none;width:24px;height:24px;margin:0}
+.receipt .categoryBadge svg{width:16px;height:16px}
+.receiptLine{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.receiptLine span:first-child{white-space:normal;min-width:0}
+.legWindow:active{cursor:grabbing}
+.legWindow strong{display:grid;min-width:0;gap:2px}
+.legWindow strong span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.legWindow strong span:first-child{font-weight:500;color:#735e51}
+.legWindow small{display:flex;justify-content:space-between;flex-wrap:wrap;gap:3px 6px;border-top:1px solid #eadfd6;padding-top:4px;font-variant-numeric:tabular-nums}
+.legWindow small span{white-space:nowrap}
